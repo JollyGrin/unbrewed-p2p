@@ -569,8 +569,10 @@ export function useCombatStrike(
   // mid-sequence applies to the NEXT combat's timers, not the ones in flight.
   const paceRef = useRef(paceFactor);
   paceRef.current = paceFactor;
-  /** Timers for follow-on combats queued behind this batch's first one (#1727). */
-  const beatTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  /** Follow-on combats queued behind their batch's first one (#1727), oldest first.
+   *  Each plays on its own timer — or at once, when a newer combat arrives first
+   *  (`flushPendingBeats`), so a queued beat never lands over a newer combat. */
+  const pendingBeatsRef = useRef<{ play: () => void; timer: ReturnType<typeof setTimeout> }[]>([]);
 
   /** Drop the frozen panel and every timer attached to it — the live combat (or an
    *  empty panel) takes over on this render. */
@@ -580,8 +582,6 @@ export function useCombatStrike(
     lingerTimerRef.current = null;
     holdTimerRef.current = null;
     holdWindowRef.current = false;
-    for (const t of beatTimersRef.current) clearTimeout(t);
-    beatTimersRef.current = [];
     setLingeringCombat(null);
     setLingerHold(false);
   };
@@ -626,7 +626,8 @@ export function useCombatStrike(
       if (strikeTimerRef.current) clearTimeout(strikeTimerRef.current);
       if (lingerTimerRef.current) clearTimeout(lingerTimerRef.current);
       if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
-      for (const t of beatTimersRef.current) clearTimeout(t);
+      for (const b of pendingBeatsRef.current) clearTimeout(b.timer);
+      pendingBeatsRef.current = [];
     },
     []
   );
@@ -640,6 +641,21 @@ export function useCombatStrike(
     // The clock this batch's timers are set against — factor 1 reproduces the
     // module-level LINGER_HOLD_MS/LINGER_TTL_MS/STRIKE_TTL_MS exactly.
     const timing = scaledCombatTiming(paceRef.current);
+
+    // A newer combat arrived while an older batch's follow-on beats (#1727) are still
+    // queued: play them NOW, in order, before this batch touches the panel — a queued
+    // beat must never land over a newer combat, nor be lost when it takes over.
+    if (
+      pendingBeatsRef.current.length > 0 &&
+      (next.combat || snapshot.events.some((e) => e.type === "COMBAT_ENDED" || OPENS_OR_RESOLVES_COMBAT.has(e.type)))
+    ) {
+      const queued = pendingBeatsRef.current;
+      pendingBeatsRef.current = [];
+      for (const b of queued) {
+        clearTimeout(b.timer);
+        b.play();
+      }
+    }
 
     // A live combat on screen used to cancel the frozen one on the spot — which is
     // exactly the chained-attack bug (#602): combat 2's COMMIT lands 1-2s after
@@ -680,7 +696,16 @@ export function useCombatStrike(
           if (f.combat) freeze(f.combat, liveCombatRef.current, timing);
         };
         if (delay <= 0) play();
-        else beatTimersRef.current.push(setTimeout(play, delay));
+        else {
+          const beat = {
+            play,
+            timer: setTimeout(() => {
+              pendingBeatsRef.current = pendingBeatsRef.current.filter((b) => b !== beat);
+              play();
+            }, delay),
+          };
+          pendingBeatsRef.current.push(beat);
+        }
         if (!f.strike.suppressStrike) delay += timing.lingerHoldMs;
       }
     };
