@@ -19,7 +19,9 @@ import {
   CardInstanceId,
   CardMeta,
   CombatOutcome,
+  FighterId,
   GameEvent,
+  PlayerId,
   PlayerView,
   ViewCombat,
   ViewCombatCard,
@@ -27,6 +29,7 @@ import {
 import { LINGER_HOLD_MS, LINGER_TTL_MS, STRIKE_TTL_MS, scaledCombatTiming } from "./combatTiming";
 import { isNoWinner } from "./combatOutcome";
 import { isFaceUpPreRevealAttack } from "./faceUpCommit";
+import { SUB_ATTACK_PREFIX } from "./subAttackChain";
 
 /** win = attacker dealt damage (defense knocked back); blocked = defender won / 0
  *  damage (attack bounces off a shield); tie = resolved but neither side dealt
@@ -153,6 +156,171 @@ export function comparePulseFor(
 }
 
 /**
+ * UNKNOWN is checked FIRST and defensively: a no-winner combat cannot deal attack
+ * damage under the engine's only resolver (`valuesEqualUnknown` fires on equal
+ * values), but if some future resolver ever returned UNKNOWN alongside damage, the
+ * neutral shove is still the honest choreography — never the attacker's gold win.
+ */
+const strikeVariantFor = (outcome: CombatOutcome | null, damage: number): StrikeVariant =>
+  isNoWinner(outcome) ? "tie" : damage > 0 ? "win" : outcome === "DEFENDER_WON" ? "blocked" : "tie";
+
+/**
+ * Split a batch's events into one run per combat (#1727): each run ends at (and
+ * includes) a `COMBAT_ENDED`; whatever follows the last one is the final run. A batch
+ * with no `COMBAT_ENDED` is a single run, and so is one whose later runs hold no
+ * combat of their own. The engine emits a combat's whole lifecycle
+ * before its `COMBAT_ENDED`, so a second combat that opens and resolves in the same
+ * batch (an undefendable sub-attack such as Leon's UNLOAD!) lands in its own run.
+ */
+export function combatSegments(events: GameEvent[]): GameEvent[][] {
+  const segments: GameEvent[][] = [];
+  let current: GameEvent[] = [];
+  for (const e of events) {
+    current.push(e);
+    if (e.type === "COMBAT_ENDED") {
+      segments.push(current);
+      current = [];
+    }
+  }
+  if (current.length > 0 || segments.length === 0) segments.push(current);
+  // A run with no combat of its own (no opening, no resolve — say a turn change, or a
+  // cancel announced after the end) is the tail of the combat before it, not a new one.
+  return segments.reduce<GameEvent[][]>((runs, seg) => {
+    if (runs.length > 0 && !seg.some((e) => OPENS_OR_RESOLVES_COMBAT.has(e.type))) {
+      runs[runs.length - 1] = [...runs[runs.length - 1], ...seg];
+    } else runs.push(seg);
+    return runs;
+  }, []);
+}
+
+const OPENS_OR_RESOLVES_COMBAT = new Set<GameEvent["type"]>([
+  "ATTACK_DECLARED",
+  "SUB_ATTACK_INITIATED",
+  "BONUS_ATTACK_STARTED",
+  "EFFECT_ATTACK_INITIATED",
+  "COMBAT_RESOLVED",
+  "COMBAT_DAMAGE",
+]);
+
+/** A combat that resolved in the same batch AFTER the batch's first combat (#1727). */
+export interface FollowOnStrike {
+  strike: CombatStrike;
+  /** The frozen panel for it, or null when it is still the live `next.combat` (the
+   *  panel then renders the live view, which already carries its outcome). */
+  combat: ViewCombat | null;
+}
+
+/**
+ * The strikes of every combat that resolved in this batch AFTER its first one, in
+ * order (#1727). The view never published those combats (or, for the last, publishes
+ * it live), so each is rebuilt from its own events: who attacked whom (the run's
+ * SUB_ATTACK_INITIATED / BONUS_ATTACK_STARTED / EFFECT_ATTACK_INITIATED /
+ * ATTACK_DECLARED), its faces (CARDS_REVEALED, or the synthetic `sub-attack:<fighter>`
+ * card the engine gives a sub-attack, which never gets a reveal), its values
+ * (COMBAT_VALUE_BREAKDOWN) and its own outcome + damage. Empty for every batch with
+ * at most one combat — that is, for almost every batch.
+ */
+export function followOnStrikes(
+  prev: PlayerView | null,
+  next: PlayerView,
+  events: GameEvent[]
+): FollowOnStrike[] {
+  if (!prev) return [];
+  const segments = combatSegments(events);
+  const out: FollowOnStrike[] = [];
+  const catalog = next.catalog ?? prev.catalog ?? {};
+  const ownerOf = (f: string): PlayerId | null =>
+    next.fighters.find((x) => x.id === f)?.owner ?? prev.fighters.find((x) => x.id === f)?.owner ?? null;
+
+  segments.forEach((seg, i) => {
+    if (i === 0) return;
+    const resolvedEvent = seg.find((e) => e.type === "COMBAT_RESOLVED");
+    const damageEvent = seg.find((e) => e.type === "COMBAT_DAMAGE");
+    if (!resolvedEvent && !damageEvent) return;
+    const live =
+      i === segments.length - 1 && !seg.some((e) => e.type === "COMBAT_ENDED") ? next.combat : null;
+
+    let attacker: FighterId | null = live?.attacker ?? null;
+    let target: FighterId | null = live?.target ?? null;
+    let subAttack = false;
+    for (const e of seg) {
+      if (
+        e.type === "SUB_ATTACK_INITIATED" ||
+        e.type === "BONUS_ATTACK_STARTED" ||
+        e.type === "EFFECT_ATTACK_INITIATED" ||
+        e.type === "ATTACK_DECLARED"
+      ) {
+        attacker = e.attacker;
+        target = e.target;
+        subAttack = e.type === "SUB_ATTACK_INITIATED";
+        break;
+      }
+    }
+
+    const revealed = seg.find((e) => e.type === "CARDS_REVEALED");
+    const reveal = revealed?.type === "CARDS_REVEALED" ? revealed : null;
+    const attackerInstance =
+      reveal?.attackerCard ??
+      live?.attackerCard?.instance ??
+      (subAttack && attacker ? `${SUB_ATTACK_PREFIX}${attacker}` : null);
+    const defenderInstance = reveal ? reveal.defenderCard : live?.defenderCard?.instance ?? null;
+
+    const outcome: CombatOutcome | null =
+      (resolvedEvent?.type === "COMBAT_RESOLVED" ? resolvedEvent.outcome : null) ?? live?.outcome ?? null;
+    const damage = damageEvent?.type === "COMBAT_DAMAGE" ? damageEvent.amount : live?.attackDamageDealt ?? 0;
+    const strike: CombatStrike = {
+      key: combatKey(attackerInstance, defenderInstance),
+      variant: strikeVariantFor(outcome, damage),
+      damage,
+      outcome,
+      suppressStrike:
+        seg.some((e) => e.type === "EFFECT_CANCELED") && seg.some((e) => e.type === "COMBAT_ENDED"),
+    };
+
+    if (live) {
+      out.push({ strike, combat: null });
+      return;
+    }
+    const attackerPlayer = attacker ? ownerOf(attacker) : null;
+    const defenderPlayer = target ? ownerOf(target) : null;
+    if (!attacker || !target || !attackerPlayer || !defenderPlayer) {
+      out.push({ strike, combat: null });
+      return;
+    }
+    const breakdown = seg.find((e) => e.type === "COMBAT_VALUE_BREAKDOWN");
+    const values = breakdown?.type === "COMBAT_VALUE_BREAKDOWN" ? breakdown : null;
+    const face = (
+      instance: CardInstanceId,
+      role: "ATTACK" | "DEFENSE",
+      fallback: number | null
+    ): ViewCombatCard => {
+      const built = faceFromEvents(instance, role, seg, catalog);
+      const announced = role === "ATTACK" ? values?.effectiveAttack : values?.effectiveDefense;
+      return { ...built, effectiveValue: announced ?? fallback ?? built.effectiveValue };
+    };
+    const subValue = seg.find((e) => e.type === "SUB_ATTACK_INITIATED");
+    out.push({
+      strike,
+      combat: {
+        attackerPlayer,
+        defenderPlayer,
+        attacker,
+        target,
+        stage: "CLEANUP",
+        attackerCard: attackerInstance
+          ? face(attackerInstance, "ATTACK", subValue?.type === "SUB_ATTACK_INITIATED" ? subValue.value : null)
+          : null,
+        defenderCard: defenderInstance ? face(defenderInstance, "DEFENSE", null) : null,
+        additionalDefenseCard: null,
+        outcome,
+        attackDamageDealt: damage,
+      },
+    });
+  });
+  return out;
+}
+
+/**
  * Diff two consecutive snapshots into at most one strike beat, or null. Pure and
  * view+event derived (mirrors combatFx/fxEvents):
  *  - The first snapshot (prev === null) is a state dump / reconnect, never a play,
@@ -175,6 +343,16 @@ export function diffCombatStrike(
 ): CombatStrike | null {
   if (!prev) return null;
 
+  // Only the batch's FIRST combat is this diff's business (#1727). A batch can end one
+  // combat and run a whole second one after it (Leon's undefendable UNLOAD!): reading
+  // the batch as a whole stamped combat 2's resolve onto combat 1. Later combats are
+  // `followOnStrikes`' job. When the batch holds more than one combat, the surviving
+  // `next.combat` belongs to the LAST of them, so it is no fallback for the first.
+  const segments = combatSegments(events);
+  const ownEvents = segments[0];
+  const nextOwn = segments.length === 1 ? next.combat : null;
+  events = ownEvents;
+
   const resolvedEvent = events.find((e) => e.type === "COMBAT_RESOLVED");
   const damageEvent = events.find((e) => e.type === "COMBAT_DAMAGE");
   const ended = events.some((e) => e.type === "COMBAT_ENDED");
@@ -191,7 +369,7 @@ export function diffCombatStrike(
   // no-winner resolve (engine #303) on this fallback path — an UNKNOWN outcome is a
   // RESOLVE, not a placeholder.
   const prevOutcome = prev.combat?.outcome ?? null;
-  const nextOutcome = next.combat?.outcome ?? null;
+  const nextOutcome = nextOwn?.outcome ?? null;
   const resolvedByView = nextOutcome !== null && prevOutcome !== nextOutcome;
 
   if (!resolvedEvent && !damageEvent && !resolvedByView) return null;
@@ -211,19 +389,9 @@ export function diffCombatStrike(
   const damage =
     damageEvent?.type === "COMBAT_DAMAGE"
       ? damageEvent.amount
-      : next.combat?.attackDamageDealt ?? 0;
+      : nextOwn?.attackDamageDealt ?? 0;
 
-  // UNKNOWN is checked FIRST and defensively: a no-winner combat cannot deal attack
-  // damage under the engine's only resolver (`valuesEqualUnknown` fires on equal
-  // values), but if some future resolver ever returned UNKNOWN alongside damage, the
-  // neutral shove is still the honest choreography — never the attacker's gold win.
-  const variant: StrikeVariant = isNoWinner(outcome)
-    ? "tie"
-    : damage > 0
-      ? "win"
-      : outcome === "DEFENDER_WON"
-        ? "blocked"
-        : "tie";
+  const variant = strikeVariantFor(outcome, damage);
 
   // Card faces identify the combat. CARDS_REVEALED (same STATE batch when a combat
   // resolves at reveal) is authoritative; otherwise fall back to the surviving view.
@@ -231,12 +399,12 @@ export function diffCombatStrike(
   const attackerCard =
     (revealed?.type === "CARDS_REVEALED" ? revealed.attackerCard : null) ??
     prev.combat?.attackerCard?.instance ??
-    next.combat?.attackerCard?.instance ??
+    nextOwn?.attackerCard?.instance ??
     null;
   const defenderCard =
     (revealed?.type === "CARDS_REVEALED" ? revealed.defenderCard : null) ??
     prev.combat?.defenderCard?.instance ??
-    next.combat?.defenderCard?.instance ??
+    nextOwn?.defenderCard?.instance ??
     null;
 
   return {
@@ -401,6 +569,8 @@ export function useCombatStrike(
   // mid-sequence applies to the NEXT combat's timers, not the ones in flight.
   const paceRef = useRef(paceFactor);
   paceRef.current = paceFactor;
+  /** Timers for follow-on combats queued behind this batch's first one (#1727). */
+  const beatTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   /** Drop the frozen panel and every timer attached to it — the live combat (or an
    *  empty panel) takes over on this render. */
@@ -410,8 +580,45 @@ export function useCombatStrike(
     lingerTimerRef.current = null;
     holdTimerRef.current = null;
     holdWindowRef.current = false;
+    for (const t of beatTimersRef.current) clearTimeout(t);
+    beatTimersRef.current = [];
     setLingeringCombat(null);
     setLingerHold(false);
+  };
+
+  /** Play one strike beat now: emit the strike (unless suppressed) and remember it. */
+  const playStrike = (s: CombatStrike, strikeTtlMs: number) => {
+    lastKeyRef.current = s.key;
+    lastStrikeRef.current = s;
+    if (s.suppressStrike) return;
+    setStrike(s);
+    if (strikeTimerRef.current) clearTimeout(strikeTimerRef.current);
+    strikeTimerRef.current = setTimeout(() => setStrike(null), strikeTtlMs);
+  };
+
+  /** Freeze `frozen` onto the panel and open its hold window (#602). `held` = a live
+   *  combat is already on the table and must wait behind it. */
+  const freeze = (frozen: ViewCombat, held: boolean, timing: ReturnType<typeof scaledCombatTiming>) => {
+    setLingeringCombat(frozen);
+    setLingerHold(held);
+    if (lingerTimerRef.current) clearTimeout(lingerTimerRef.current);
+    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    holdWindowRef.current = true;
+    holdTimerRef.current = setTimeout(() => {
+      holdWindowRef.current = false;
+      holdTimerRef.current = null;
+      // The arc has landed. A combat that has been waiting behind the hold takes the
+      // panel now — and the spent snapshot goes with it, so it can never resurface if
+      // that combat later vanishes. On a quiet board the snapshot just finishes its
+      // own linger.
+      if (liveCombatRef.current) dropLinger();
+      else setLingerHold(false);
+    }, timing.lingerHoldMs);
+    lingerTimerRef.current = setTimeout(() => {
+      lingerTimerRef.current = null;
+      setLingeringCombat(null);
+      setLingerHold(false);
+    }, timing.lingerTtlMs);
   };
 
   useEffect(
@@ -419,6 +626,7 @@ export function useCombatStrike(
       if (strikeTimerRef.current) clearTimeout(strikeTimerRef.current);
       if (lingerTimerRef.current) clearTimeout(lingerTimerRef.current);
       if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+      for (const t of beatTimersRef.current) clearTimeout(t);
     },
     []
   );
@@ -450,26 +658,41 @@ export function useCombatStrike(
 
     const s = diffCombatStrike(prev, next, snapshot.events);
     const fresh = !!s && s.key !== lastKeyRef.current;
-    if (fresh && s) {
-      lastKeyRef.current = s.key;
-      lastStrikeRef.current = s;
+    // The strike beat fires only when NOT suppressed. On a Feint that ends the combat
+    // (`suppressStrike`), the Snuff callout owns the slam, so we skip the strike — but
+    // the panel-linger below still runs so both committed cards + values stay on screen
+    // (issue #147).
+    if (fresh && s) playStrike(s, timing.strikeTtlMs);
 
-      // The strike beat fires only when NOT suppressed. On a Feint that ends the combat
-      // (`suppressStrike`), the Snuff callout owns the slam, so we skip the strike — but
-      // the panel-linger below still runs so both committed cards + values stay on screen
-      // (issue #147).
-      if (!s.suppressStrike) {
-        setStrike(s);
-        if (strikeTimerRef.current) clearTimeout(strikeTimerRef.current);
-        strikeTimerRef.current = setTimeout(() => setStrike(null), timing.strikeTtlMs);
+    // Combats that ran AFTER the first one inside this same batch (#1727 — Leon's
+    // undefendable UNLOAD!) each get their own beat, in order: the first waits out the
+    // first combat's hold when that combat struck in this batch (its arc is still
+    // landing), otherwise it plays now; each later one waits out the one before.
+    // Queued AFTER the first combat's freeze below, so they always land on top of it.
+    const followOns = followOnStrikes(prev, next, snapshot.events).filter(
+      (f) => f.strike.key !== lastKeyRef.current
+    );
+    const queueFollowOns = () => {
+      let delay = fresh && s && !s.suppressStrike ? timing.lingerHoldMs : 0;
+      for (const f of followOns) {
+        const play = () => {
+          playStrike(f.strike, timing.strikeTtlMs);
+          if (f.combat) freeze(f.combat, liveCombatRef.current, timing);
+        };
+        if (delay <= 0) play();
+        else beatTimersRef.current.push(setTimeout(play, delay));
+        if (!f.strike.suppressStrike) delay += timing.lingerHoldMs;
       }
-    }
+    };
 
     // The combat left the view THIS batch → freeze it so the panel keeps rendering
     // while the strike plays (or, on a suppressed Feint, while the Snuff callout
     // resolves over the top). This runs on the transition itself, not only inside the
     // resolving batch, so a resolve-now/end-later combat still lingers (#517).
-    if (!prev?.combat || next.combat) return;
+    if (!prev?.combat || next.combat) {
+      queueFollowOns();
+      return;
+    }
 
     // …but only for a combat that actually RESOLVED: either this batch's descriptor, the
     // one remembered from the resolving batch (same combat), or an outcome the surviving
@@ -484,33 +707,16 @@ export function useCombatStrike(
     // (see diffCombatStrike). Excluding 'UNKNOWN' here denied the panel-linger to a
     // Doppelgänger stalemate whose end arrived in a later batch (engine #303).
     const resolved = !!s || !!carried || prev.combat.outcome !== null;
-    if (!resolved) return;
-
-    const frozen = captureLingeringCombat(prev, s ?? carried, snapshot.events);
-    if (!frozen) return;
-    setLingeringCombat(frozen);
+    // The first combat's freeze sees only its OWN events (#1727): a later combat's
+    // CARDS_REVEALED must never be grafted onto it.
+    const frozen = resolved
+      ? captureLingeringCombat(prev, s ?? carried, combatSegments(snapshot.events)[0])
+      : null;
     // A fresh freeze is never itself held over anything, and it opens a new hold
     // window: from HERE — the same batch useGameFx starts the damage arc's timers
     // from — the next combat has to wait LINGER_HOLD_MS for its panel (#602).
-    setLingerHold(false);
-    if (lingerTimerRef.current) clearTimeout(lingerTimerRef.current);
-    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
-    holdWindowRef.current = true;
-    holdTimerRef.current = setTimeout(() => {
-      holdWindowRef.current = false;
-      holdTimerRef.current = null;
-      // The arc has landed. A combat that has been waiting behind the hold takes the
-      // panel now — and the spent snapshot goes with it, so it can never resurface if
-      // that combat later vanishes. On a quiet board the snapshot just finishes its
-      // own linger.
-      if (liveCombatRef.current) dropLinger();
-      else setLingerHold(false);
-    }, timing.lingerHoldMs);
-    lingerTimerRef.current = setTimeout(() => {
-      lingerTimerRef.current = null;
-      setLingeringCombat(null);
-      setLingerHold(false);
-    }, timing.lingerTtlMs);
+    if (frozen) freeze(frozen, false, timing);
+    queueFollowOns();
   }, [snapshot]);
 
   return { strike, lingeringCombat, lingerHold };
