@@ -717,6 +717,8 @@ export function useCombatStrike(
     // from — the next combat has to wait LINGER_HOLD_MS for its panel (#602).
     if (frozen) freeze(frozen, false, timing);
     queueFollowOns();
+    // Diffed once per server batch on purpose; the helpers only touch refs + setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot]);
 
   return { strike, lingeringCombat, lingerHold };
