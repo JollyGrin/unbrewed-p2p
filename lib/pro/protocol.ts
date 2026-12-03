@@ -1137,7 +1137,7 @@
  * undo-dialog labels for the new action type.
  */
 /**
- * v42 (engine #1087 — setup-time sidekick choice, DSL 0.96.0; first consumer Harry Dresden,
+ * v42 (engine #1087 — setup-time sidekick choice, DSL 0.97.0; first consumer Harry Dresden,
  * "Choose Mouse or Karrin Murphy as your sidekick at the start of the game"). ADDITIVE: one
  * `GameEvent` variant. (Built against v40; v41 — USE_ABILITY, above — reached main first, so
  * this is 42 and sits on top of it: a v42 server speaks every v41 shape, USE_ABILITY included.)
