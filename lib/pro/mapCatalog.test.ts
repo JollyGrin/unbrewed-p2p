@@ -16,6 +16,7 @@ import {
   type CatalogMap,
 } from "./mapCatalog";
 import { normalizeMap } from "./normalizeMap";
+import mendedDrumJson from "./fixtures/mended-drum.map.json";
 import islandOfDespairJson from "./fixtures/island-of-despair.map.json";
 import weathertopJson from "./fixtures/weathertop.map.json";
 import countsCastleJson from "./fixtures/counts-castle.map.json";
@@ -402,6 +403,19 @@ describe("2v2 seat bindings follow turn order (#682, engine #495)", () => {
     for (const [seat, slot] of Object.entries(TURN_ORDER)) {
       expect([seat, support.seats[seat]?.startSlot]).toEqual([seat, slot]);
     }
+  });
+});
+
+describe("mended-drum fixture", () => {
+  it("has no s26–s27 edge in either direction (#1723, engine #1099)", () => {
+    // The printed board draws no line between s26 (the dark space below the
+    // crate) and s27 (the lilac space left of it). Live rooms use the engine's
+    // graph for this board; this copy must not drift back.
+    const adjacent = (id: string) => mendedDrumJson.spaces.find((s) => s.id === id)!.adjacentTo;
+    expect(adjacent("s26")).toEqual(["s25", "s16", "s21", "s24"]);
+    expect(adjacent("s27")).toEqual(["s25", "s29", "s28"]);
+    expect(adjacent("s26")).not.toContain("s27");
+    expect(adjacent("s27")).not.toContain("s26");
   });
 });
 
