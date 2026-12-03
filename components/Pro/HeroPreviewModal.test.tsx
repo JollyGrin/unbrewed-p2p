@@ -20,6 +20,8 @@
  * keyed on the deck id rather than the hero id.
  */
 import "@testing-library/jest-dom";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ReactNode } from "react";
 import { render, screen } from "@testing-library/react";
 import { ChakraProvider } from "@chakra-ui/react";
@@ -181,6 +183,21 @@ describe("HeroPreviewModal — author credit", () => {
     );
   });
 
+  // #1718 follow-up: the link is one unbreakable inline-flex box, so a one-line clamp
+  // cut Harry Dresden's "the-unmatched.club community" credit to "by…" at 390px.
+  it("lets the credit wrap to a second line instead of clipping the author away", () => {
+    openDeck("harry-dresden", "Harry Dresden");
+    const link = screen.getByRole("link", { name: /the-unmatched\.club community's deck/i });
+    expect(link).toHaveAttribute("href", "https://www.the-unmatched.club/c/heroes/harry-dresden-the-dresden-files.2865");
+    const credit = link.closest("p") as HTMLElement;
+    // jsdom drops -webkit-line-clamp from computed style: read the Emotion rules
+    // that apply to the credit's own classes instead.
+    const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules].map((r) => r.cssText));
+    const mine = rules.filter((css) => [...credit.classList].some((c) => css.includes(`.${c}`)));
+    const clamp = mine.join(" ").match(/--chakra-line-clamp:\s*(\d+)/);
+    expect(clamp?.[1]).toBe("2");
+  });
+
   it("shows no credit for a served hero with no tile entry", () => {
     openDeck("deck-id", "Some Community Deck");
     expect(screen.queryByText(/^by /)).not.toBeInTheDocument();
@@ -278,5 +295,85 @@ describe("HeroPreviewModal — hero_preview_opened (#1512)", () => {
     mockTrack.mockClear();
     open("baba-yaga", "Baba Yaga");
     expect(mockTrack.mock.calls).toEqual([["hero_preview_opened", { hero_id: "baba-yaga" }]]);
+  });
+});
+
+// Harry Dresden (#1718): the first deck whose sidekick is CHOSEN at setup. His snapshot
+// prints 34 copies, but a game deals 30: the shared cards plus ONE sidekick's set. The
+// preview must say so, not list a 34-card deck under one "Cards" heading.
+describe("HeroPreviewModal — a chosen sidekick (Harry Dresden)", () => {
+  const dresden = (
+    JSON.parse(readFileSync(join(process.cwd(), "public/evergreen-decks/harry-dresden.json"), "utf8")) as {
+      deck_data: DeckImportDataType;
+    }
+  ).deck_data;
+
+  afterEach(() => {
+    mockPreview.data = null;
+  });
+
+  const openDresden = () => {
+    mockPreview.data = dresden;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={client}>
+        <ChakraProvider>
+          <HeroPreviewModal
+            isOpen
+            onClose={() => {}}
+            deckId="harry-dresden"
+            heroName="Harry Dresden"
+            heroId="harry-dresden"
+            quickStats={{ hp: 17, move: 2, reach: "RANGED" }}
+          />
+        </ChakraProvider>
+      </QueryClientProvider>
+    );
+  };
+
+  it("offers BOTH sidekicks as a choice, each with its own stats", () => {
+    openDresden();
+    expect(screen.getByText("Sidekick: choose one")).toBeInTheDocument();
+    expect(screen.queryByText("Sidekick")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Mouse").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Karrin Murphy").length).toBeGreaterThan(0);
+    expect(screen.getByText("7")).toBeInTheDocument();
+    expect(screen.getByText("5")).toBeInTheDocument();
+  });
+
+  it("lists the shared cards apart from each sidekick's own, and adds each up to 30", () => {
+    openDresden();
+    // the modal renders in a portal, outside the render container
+    const container = document.body;
+    expect(screen.queryByText(/^Cards \(/)).not.toBeInTheDocument();
+    expect(screen.getByText("Shared cards (14)")).toBeInTheDocument();
+    expect(screen.getByText("With Mouse (2)")).toBeInTheDocument();
+    expect(screen.getByText("With Karrin Murphy (2)")).toBeInTheDocument();
+    expect(screen.getByText("Only when Mouse is chosen: 4 cards, 30 in all.")).toBeInTheDocument();
+    expect(screen.getByText("Only when Karrin Murphy is chosen: 4 cards, 30 in all.")).toBeInTheDocument();
+    const keysIn = (testId: string) =>
+      [...container.querySelectorAll(`[data-testid="${testId}"] [data-card-key]`)].map((n) => n.getAttribute("data-card-key"));
+    expect(keysIn("option-cards-Mouse")).toEqual(["banishing roar", "temple dog"]);
+    expect(keysIn("option-cards-Karrin Murphy")).toEqual(["tiny but fierce", "fn p-90"]);
+    // all 18 printed titles, each exactly once (Service Pistol is in both sets: shared)
+    expect(container.querySelectorAll("[data-card-key]")).toHaveLength(18);
+  });
+
+  // Review of #1720: a tag that names no option must not drop its card from both lists.
+  it("lists a card whose tag names no option with the shared cards", () => {
+    const typo = JSON.parse(JSON.stringify(dresden)) as DeckImportDataType;
+    typo.cards.find((c) => c.title === "Temple Dog")!.sidekickOption = "Mouse the dog";
+    mockPreview.data = typo;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ChakraProvider>
+          <HeroPreviewModal isOpen onClose={() => {}} deckId="harry-dresden" heroName="Harry Dresden" heroId="harry-dresden" quickStats={{ hp: 17, move: 2, reach: "RANGED" }} />
+        </ChakraProvider>
+      </QueryClientProvider>
+    );
+    expect(screen.getByText("Shared cards (15)")).toBeInTheDocument();
+    expect(screen.getByText("With Mouse (1)")).toBeInTheDocument();
+    expect(document.body.querySelectorAll("[data-card-key]")).toHaveLength(18);
   });
 });

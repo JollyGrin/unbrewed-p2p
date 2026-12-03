@@ -85,6 +85,14 @@ export type DeckImportDataType = {
   cards: DeckImportCardType[];
   hero: DeckImportHeroType;
   sidekick: DeckImportSidekickType;
+  /**
+   * Every sidekick the player can CHOOSE between at game start (issue #1717 ↔
+   * engine #1087, protocol v42; Harry Dresden: Mouse or Karrin Murphy). Absent for
+   * the usual one-sidekick deck. Pro reads it only to find a chosen sidekick's
+   * token art by name (useProCardArt `sidekickTokenFor`); `sidekick` stays the
+   * primary entry every other surface reads.
+   */
+  sidekickOptions?: DeckImportSidekickType[];
   name: string;
   ruleCards?: DeckImportRuleCardType[];
   /**
@@ -171,6 +179,13 @@ export type DeckImportCardType = {
    * into the draw deck. makeDeck skips cards with this flag.
    */
   isCharacterCard?: boolean;
+  /**
+   * For a deck whose sidekick is chosen at setup (`deck_data.sidekickOptions`,
+   * Harry Dresden): the `name` of the option whose pick puts this card in the
+   * deck. Absent = a shared card, in the deck whichever sidekick is chosen. Part
+   * of the rules lock (scripts/lib/deckManifest.js).
+   */
+  sidekickOption?: string;
   /**
    * Cosmetic metal-rim tier — the shared bronze/silver/antiqued-gold/iridescent
    * ladder of epic #610, the same four the fighter token wears. CLIENT-RENDER

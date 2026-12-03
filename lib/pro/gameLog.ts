@@ -24,10 +24,12 @@ import { swappedFighters } from "./positionSwap";
 import { attackerSwapText, defenderChangeKind, defenderChanges, defenderSwapText } from "./combatDefender";
 import { combatOutcomeLogText } from "./combatOutcome";
 import { isFaceUpPreRevealAttack, withFaceUpCommit } from "./faceUpCommit";
+import { SUB_ATTACK_PREFIX } from "./subAttackChain";
 import { MITIGATION_COUNTER } from "./clockTower";
 import { rangeSpendLineFor } from "./rangePurchase";
 import { spaceLabel } from "./spaceLabel";
 import { trackTuckLine } from "./pileTracks";
+import { schemePileByKey } from "./heroStateFlags";
 
 export interface ProLogLine {
   text: string;
@@ -321,8 +323,20 @@ const COUNTER_KEY_SEP = "\u001f";
  * (1 total)" would land right under the "was the Marked Blip — the Xenomorph emerges"
  * line that already tells the story. Printed on no card, never spendable, and by
  * decision no heroStateFlags.ts row (see useProCardArt.ts).
+ *
+ * Harry Dresden (issue #1718 ↔ engine #1092): `VENTRIS_DAMAGE` tallies the damage his
+ * fighters deal during a Ventris Cyclis combat, for the card's "if you dealt 2 or more
+ * damage", and is removed at the end of that combat. Printed on no card, never
+ * spendable; narrated, it would read "gained 2 VENTRIS_DAMAGE" under every hit.
  */
-const BOOKKEEPING_COUNTERS: ReadonlySet<string> = new Set([MITIGATION_COUNTER, "MAD", "COS", "ITS_ALIVE", "XENO_REVEALS"]);
+const BOOKKEEPING_COUNTERS: ReadonlySet<string> = new Set([
+  MITIGATION_COUNTER,
+  "MAD",
+  "COS",
+  "ITS_ALIVE",
+  "XENO_REVEALS",
+  "VENTRIS_DAMAGE",
+]);
 
 export function counterChangeLines(
   events: GameEvent[],
@@ -526,7 +540,13 @@ export function diffViews(
   // cards: draws and discard-pile growth. Only the viewer's own hand has
   // card identities; other seats expose count deltas.
   const drewSelf = next.self.hand.filter((c) => !prev.self.hand.includes(c)).length;
-  if (drewSelf > 0 && next.self.deckCount < prev.self.deckCount) {
+  // Your own setup-time sidekick pick (v42, issue #1717) deals your opening hand in
+  // the same batch the option's cards are shuffled in. When the option adds fewer
+  // cards than the hand takes, the deck count still drops (e.g. 27 → 25) and this
+  // would print "You drew 5 cards". SIDEKICK_CHOSEN already narrates the pick, and
+  // the opening deal is not a draw (the mulligan path stays quiet the same way).
+  const ownSidekickPick = events.some((e) => e.type === "SIDEKICK_CHOSEN" && e.player === next.you);
+  if (drewSelf > 0 && next.self.deckCount < prev.self.deckCount && !ownSidekickPick) {
     lines.push({ text: `You drew ${drewSelf} card${drewSelf === 1 ? "" : "s"}`, who: "you" });
   }
   // Another seat has no hand identities, so the count comes off the event
@@ -915,6 +935,29 @@ export function enrichLines(
         // pre-v24 server (flag absent) keeps the historical line.
         const side = e.role === "ATTACK" ? "Attack" : "Defense";
         const cards = e.card ? [e.card] : undefined;
+        // A follow-up attack (COVER FIRE, issue #1733) has no attack CARD: the engine
+        // sends `card: null, voided: false` for a whole-card cancel on it, yet since
+        // engine DSL 0.99.0 that cancel does remove the follow-up's own text. So it
+        // is not "no effect": name the cancelling card (the latest effect source in
+        // this batch) and stay neutral about what the follow-up had.
+        const followUp =
+          e.role === "ATTACK" &&
+          e.card === null &&
+          (events.slice(0, i).some((x) => x.type === "SUB_ATTACK_INITIATED") ||
+            (ctx.combatCards ?? []).some((c) => c.startsWith(SUB_ATTACK_PREFIX)));
+        if (followUp) {
+          const by = events
+            .slice(0, i)
+            .reverse()
+            .find((x) => x.type === "EFFECT_RESOLVING");
+          const source = by?.type === "EFFECT_RESOLVING" && isCardSource(by.source) ? by.source : null;
+          added.push({
+            text: `${source ? ctx.label(source) : "Cancel"}: the follow-up attack's effects were cancelled (its value still counts)`,
+            who: "game",
+            cards: source ? [source] : undefined,
+          });
+          break;
+        }
         if (e.voided === false) {
           const name = e.card ? ctx.label(e.card) : `the ${side.toLowerCase()} card`;
           added.push({
@@ -1135,6 +1178,17 @@ export function enrichLines(
           break;
         }
         const actor = e.controller ?? e.player;
+        // A card placed ON an ongoing scheme (Harry Dresden's Kinetic Rings, #1718) is
+        // under nobody's hero card; the line names the scheme it went onto.
+        const onScheme = schemePileByKey(e.pile);
+        if (onScheme) {
+          added.push({
+            text: `${ctx.seat(actor)} placed ${ctx.label(e.card)} on ${onScheme.name}`,
+            who: whoOf(actor),
+            cards: [e.card],
+          });
+          break;
+        }
         const under =
           e.player === ctx.you
             ? "your hero card"
@@ -1305,6 +1359,21 @@ export function enrichLines(
         const verb = e.type === "MULLIGAN_TAKEN" ? "mulliganed" : "kept";
         added.push({
           text: `${ctx.seat(e.player)} ${verb} ${mine ? "your" : "their"} opening hand`,
+          who: whoOf(e.player),
+        });
+        break;
+      }
+
+      // --- v42 (issue #1717 ↔ engine #1087, setup-time sidekick choice) -------
+      // A seat picked its sidekick (Harry Dresden: Mouse or Karrin Murphy). Public
+      // the moment it is made, and the ONLY way another seat learns it: their
+      // PROMPT_RESOLVED.optionId is masked, and the new figure has no previous
+      // entry for the fighter diff to compare against, so nothing else narrates
+      // it. Seats pick in order, so the next chooser reads this line first.
+      case "SIDEKICK_CHOSEN": {
+        const mine = e.player === ctx.you;
+        added.push({
+          text: `${ctx.seat(e.player)} chose ${e.name} as ${mine ? "your" : "their"} sidekick`,
           who: whoOf(e.player),
         });
         break;
