@@ -12,10 +12,10 @@
     "cards": [
       {
         "afterText": "",
-        "basicText": "This card must be played face up. ",
+        "basicText": "Play this card face-up.",
         "boost": 0,
         "characterName": "LEON ",
-        "duringText": "Deal 1 damage to all fighters in the opposing fighters zone. ",
+        "duringText": "Deal 1 damage to all fighters in the opposing fighter's zone.",
         "imageUrl": "/evergreen-decks/art/NQ5XP/shop-rocket-launcher.webp",
         "immediateText": "",
         "quantity": 1,
@@ -28,7 +28,7 @@
       },
       {
         "afterText": null,
-        "basicText": "Recover 1 health. \nONGOING: +1 to all Defence values for the rest of the game.  \n",
+        "basicText": "Recover 1 health.\nONGOING: Add +1 to Leon's defense values for the remainder of the game.",
         "boost": 0,
         "characterName": "LEON ",
         "duringText": null,
@@ -44,7 +44,7 @@
       },
       {
         "afterText": null,
-        "basicText": "Search your discard pile for a Staggering Shot card. Add it to your hand. \nONGOING: +1 to all Attack values for the rest of the game.  \n",
+        "basicText": "Search your discard pile for a copy of STAGGERING SHOT. Add it to your hand.\nONGOING: Add +1 to Leon's attack values for the remainder of the game.",
         "boost": 0,
         "characterName": "LEON",
         "duringText": null,
@@ -60,7 +60,7 @@
       },
       {
         "afterText": null,
-        "basicText": "Draw 3 cards. \n\n",
+        "basicText": "Draw 3 cards.",
         "boost": 0,
         "characterName": "LEON",
         "duringText": null,
@@ -75,11 +75,11 @@
         }
       },
       {
-        "afterText": "",
+        "afterText": "If you won the combat, deal 1 damage to an adjacent opposing fighter.",
         "basicText": "",
         "boost": 2,
         "characterName": "LEON",
-        "duringText": "If you win this combat, deal an opposing adjacent fighter 1 damage. ",
+        "duringText": "",
         "imageUrl": "/evergreen-decks/art/NQ5XP/parry.webp",
         "immediateText": "Cancel all effects on your opponent's card.",
         "quantity": 3,
@@ -107,7 +107,7 @@
         }
       },
       {
-        "afterText": "Move your fighter 1 space. ",
+        "afterText": "Move your fighter 1 space.",
         "basicText": "",
         "boost": 2,
         "characterName": "LEON",
@@ -124,7 +124,7 @@
       },
       {
         "afterText": null,
-        "basicText": "Move your fighter up to 3 spaces, you may move through opposing fighters. Add this cards boost value to the treasure tracker. \n \n",
+        "basicText": "Move Leon up to 3 spaces. He may move through spaces containing opposing fighters. Add this card's BOOST value to the Treasure Tracker.",
         "boost": 2,
         "characterName": "LEON",
         "duringText": null,
@@ -156,10 +156,10 @@
       },
       {
         "afterText": "",
-        "basicText": "You must be adjacent to the opposing fighter to play this card. ",
+        "basicText": "Leon must be adjacent to the opposing fighter to play this card.",
         "boost": 2,
         "characterName": "LEON",
-        "duringText": "If the top card of your discard pile is 'Staggering Shot' this card's value is 6. ",
+        "duringText": "If the top card of your discard pile is STAGGERING SHOT, this card's value is 6 instead.",
         "imageUrl": "/evergreen-decks/art/NQ5XP/suplex.webp",
         "immediateText": "",
         "quantity": 2,
@@ -171,11 +171,11 @@
         }
       },
       {
-        "afterText": "If you're adjacent to any opposing fighters, move them all up to 2 spaces away.",
+        "afterText": "Move each adjacent opposing fighter up to 2 spaces.",
         "basicText": "",
         "boost": 3,
         "characterName": "LEON",
-        "duringText": "If the top card of your discard pile is 'Staggering Shot', ignore your opponents card value. ",
+        "duringText": "If the top card of your discard pile is STAGGERING SHOT, ignore the value of your opponent's card.",
         "imageUrl": "/evergreen-decks/art/NQ5XP/roundhouse-kick.webp",
         "immediateText": "",
         "quantity": 3,
@@ -187,11 +187,11 @@
         }
       },
       {
-        "afterText": "If you're adjacent to the opposing fighter, deal 1 damage to them. ",
+        "afterText": "Deal 1 damage to the opposing fighter if they are adjacent.",
         "basicText": "",
         "boost": 3,
         "characterName": "LEON",
-        "duringText": "If the top card of your discard pile is 'Staggering Shot', your opponent must discard a card.",
+        "duringText": "If the top card of your discard pile is STAGGERING SHOT, your opponent discards 1 card.",
         "imageUrl": "/evergreen-decks/art/NQ5XP/takedown.webp",
         "immediateText": "",
         "quantity": 2,
@@ -203,11 +203,11 @@
         }
       },
       {
-        "afterText": "Move the opposing fighter back 2 spaces. ",
+        "afterText": "Move the opposing fighter 2 spaces.",
         "basicText": "",
         "boost": 2,
         "characterName": "LEON",
-        "duringText": "If the opposing fighter is adjacent, this cards value is a 5.",
+        "duringText": "If the opposing fighter is adjacent, this card's value is 5 instead.",
         "imageUrl": "/evergreen-decks/art/NQ5XP/riot-gun.webp",
         "immediateText": "",
         "quantity": 3,
@@ -219,7 +219,7 @@
         }
       },
       {
-        "afterText": "UNLOAD! Make a second attack of value 2 against the opposing fighter (it can be defended). This card can only ever add 1 Treasure.",
+        "afterText": "UNLOAD! Make a second attack of value 2 against the opposing fighter. This attack may not be defended. It may only ever add 1 Treasure.",
         "basicText": "",
         "boost": 1,
         "characterName": "LEON",
@@ -235,13 +235,13 @@
         }
       },
       {
-        "afterText": "Gain 1 free action to attack if you moved adjacent to the opposing fighter this combat.  ",
+        "afterText": "If Leon was adjacent to the opposing fighter during this attack, gain 1 action to attack.",
         "basicText": "",
         "boost": 1,
         "characterName": "LEON",
         "duringText": "",
         "imageUrl": "/evergreen-decks/art/NQ5XP/staggering-shot.webp",
-        "immediateText": "If you're not adjacent to the opposing fighter, you may move up to 3 spaces. ",
+        "immediateText": "If Leon is not adjacent to the opposing fighter, move Leon up to 3 spaces.",
         "quantity": 4,
         "title": "Staggering shot",
         "type": "attack",
