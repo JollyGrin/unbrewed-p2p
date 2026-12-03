@@ -1003,7 +1003,7 @@ describe("Leon S. Kennedy (NQ5XP) deck data", () => {
     const le5 = deck.deck_data.cards.find((c: Card) => c.title === "LE5 - submachine Gun");
     expect(le5).toMatchObject({ type: "attack", value: 2, boost: 1, quantity: 2 });
     expect(le5.afterText).toBe(
-      "UNLOAD! Make a second attack of value 2 against the opposing fighter (it can be defended). This card can only ever add 1 Treasure."
+      "UNLOAD! Make a second attack of value 2 against the opposing fighter. This attack may not be defended. It may only ever add 1 Treasure."
     );
   });
 
