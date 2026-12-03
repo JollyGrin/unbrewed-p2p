@@ -67,6 +67,27 @@ export const combatKey = (attackerCard: string | null, defenderCard: string | nu
   `strike:${attackerCard ?? "none"}->${defenderCard ?? "none"}`;
 
 /**
+ * The defence face of a combat that was revealed by a singular `CARD_REVEALED` (#1733).
+ * A follow-up attack (`SUB_ATTACK_INITIATED`, e.g. COVER FIRE) has its synthetic attack
+ * face public from the start, so the engine reveals only the defence — as
+ * `CARD_REVEALED {player, card}`, never `CARDS_REVEALED`. Only a reveal by the
+ * DEFENDING seat that lands before the combat resolves counts; any other
+ * `CARD_REVEALED` (a hand reveal by an effect) is not a combat face.
+ */
+export function revealedDefenseCard(
+  events: GameEvent[],
+  defenderPlayer: PlayerId | null | undefined
+): CardInstanceId | null {
+  if (!defenderPlayer) return null;
+  for (const e of events) {
+    if (e.type === "COMBAT_RESOLVED" || e.type === "COMBAT_ENDED") return null;
+    if (e.type === "CARDS_REVEALED") return null;
+    if (e.type === "CARD_REVEALED" && e.player === defenderPlayer) return e.card;
+  }
+  return null;
+}
+
+/**
  * The combat a strike belongs to: the frozen or the live one, whichever carries the
  * strike's own card instances — or null when neither does (#962 review). The strike
  * outlives the linger (`dropLinger` clears the frozen combat while the strike runs
@@ -263,7 +284,9 @@ export function followOnStrikes(
       reveal?.attackerCard ??
       live?.attackerCard?.instance ??
       (subAttack && attacker ? `${SUB_ATTACK_PREFIX}${attacker}` : null);
-    const defenderInstance = reveal ? reveal.defenderCard : live?.defenderCard?.instance ?? null;
+    const defenderInstance = reveal
+      ? reveal.defenderCard
+      : live?.defenderCard?.instance ?? revealedDefenseCard(seg, target ? ownerOf(target) : null);
 
     const outcome: CombatOutcome | null =
       (resolvedEvent?.type === "COMBAT_RESOLVED" ? resolvedEvent.outcome : null) ?? live?.outcome ?? null;
@@ -405,6 +428,7 @@ export function diffCombatStrike(
     (revealed?.type === "CARDS_REVEALED" ? revealed.defenderCard : null) ??
     prev.combat?.defenderCard?.instance ??
     nextOwn?.defenderCard?.instance ??
+    (revealed ? null : revealedDefenseCard(events, prev.combat?.defenderPlayer)) ??
     null;
 
   return {
@@ -493,10 +517,14 @@ export function captureLingeringCombat(
   const attackerCard =
     base.attackerCard ??
     (reveal ? faceFromEvents(reveal.attackerCard, "ATTACK", events, catalog) : null);
+  // A follow-up attack's defence is revealed on its own (`CARD_REVEALED`, #1733).
+  const soloDefense = reveal ? null : revealedDefenseCard(events, base.defenderPlayer);
   const defenderCard =
     base.defenderCard ??
     (reveal?.defenderCard
       ? faceFromEvents(reveal.defenderCard, "DEFENSE", events, catalog)
+      : soloDefense
+      ? faceFromEvents(soloDefense, "DEFENSE", events, catalog)
       : null);
 
   return {
