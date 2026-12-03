@@ -24,6 +24,7 @@ import { swappedFighters } from "./positionSwap";
 import { attackerSwapText, defenderChangeKind, defenderChanges, defenderSwapText } from "./combatDefender";
 import { combatOutcomeLogText } from "./combatOutcome";
 import { isFaceUpPreRevealAttack, withFaceUpCommit } from "./faceUpCommit";
+import { SUB_ATTACK_PREFIX } from "./subAttackChain";
 import { MITIGATION_COUNTER } from "./clockTower";
 import { rangeSpendLineFor } from "./rangePurchase";
 import { spaceLabel } from "./spaceLabel";
@@ -934,6 +935,29 @@ export function enrichLines(
         // pre-v24 server (flag absent) keeps the historical line.
         const side = e.role === "ATTACK" ? "Attack" : "Defense";
         const cards = e.card ? [e.card] : undefined;
+        // A follow-up attack (COVER FIRE, issue #1733) has no attack CARD: the engine
+        // sends `card: null, voided: false` for a whole-card cancel on it, yet since
+        // engine DSL 0.99.0 that cancel does remove the follow-up's own text. So it
+        // is not "no effect": name the cancelling card (the latest effect source in
+        // this batch) and stay neutral about what the follow-up had.
+        const followUp =
+          e.role === "ATTACK" &&
+          e.card === null &&
+          (events.slice(0, i).some((x) => x.type === "SUB_ATTACK_INITIATED") ||
+            (ctx.combatCards ?? []).some((c) => c.startsWith(SUB_ATTACK_PREFIX)));
+        if (followUp) {
+          const by = events
+            .slice(0, i)
+            .reverse()
+            .find((x) => x.type === "EFFECT_RESOLVING");
+          const source = by?.type === "EFFECT_RESOLVING" && isCardSource(by.source) ? by.source : null;
+          added.push({
+            text: `${source ? ctx.label(source) : "Cancel"}: the follow-up attack's effects were cancelled (its value still counts)`,
+            who: "game",
+            cards: source ? [source] : undefined,
+          });
+          break;
+        }
         if (e.voided === false) {
           const name = e.card ? ctx.label(e.card) : `the ${side.toLowerCase()} card`;
           added.push({
