@@ -41,6 +41,7 @@ import { TableHudDock } from "@/components/Pro/Table/Hud/TableHudDock";
 import { useDockLayout } from "@/lib/pro/useDockLayout";
 import { isNewCombat } from "@/lib/pro/combatInstance";
 import { promptKeyOf } from "@/lib/pro/promptKey";
+import { usePromptOptionsInView } from "@/lib/pro/promptOptionsInView";
 import type { RematchNegotiation } from "@/components/Pro/RematchOfferPanel";
 import { ProPostGame, ProPostGameContext, PANEL_SURFACE } from "@/components/Pro/ProPostGame";
 
@@ -613,6 +614,9 @@ export const ProDock = ({
   // follows it are both `p0` (issue #1717).
   const promptKey = view.prompt ? promptKeyOf(view.prompt) : "prompt";
   const [expandedPrompt, setExpandedPrompt] = useState<string | null>(null);
+  // Issue #1744: the body scrolls a new prompt's options into view once, and a cue
+  // says when options are below its fold.
+  const promptOptions = usePromptOptionsInView(view.prompt ? promptKey : null);
   // The two shells whose sheet comes and goes (the rail and the desktop dock
   // are always open) share its rules for when it shows.
   const sheetShell = mobile === "portrait" || mobile === "hud";
@@ -1003,6 +1007,7 @@ export const ProDock = ({
 
   const body = (
     <Flex
+      ref={promptOptions.scrollRef}
       direction="column"
       gap="0.6rem"
       px="0.6rem"
@@ -1267,6 +1272,38 @@ export const ProDock = ({
         <Button size="sm" mt="0.4rem" colorScheme="red" variant="outline" onClick={onForfeit}>
           Forfeit
         </Button>
+      )}
+      {/* Issue #1744: some of the prompt's options are below this scroll area's
+          fold. Pinned to its visible bottom (zero height, so it takes no room
+          and the negative margin cancels the column gap); a fade over the cut
+          plus a pill that scrolls to the options. */}
+      {promptOptions.moreBelow && (
+        <Box position="sticky" bottom={0} h={0} mt="-0.6rem" zIndex={1} pointerEvents="none" flexShrink={0}>
+          <Box
+            position="absolute"
+            left="-0.6rem"
+            right="-0.6rem"
+            bottom="-0.6rem"
+            h="3.5rem"
+            bgGradient="linear(to-t, rgba(38, 20, 43, 0.95), rgba(38, 20, 43, 0))"
+          />
+          <Flex position="absolute" left={0} right={0} bottom="0.1rem" justify="center">
+            <Button
+              data-testid="pro-prompt-more-options"
+              size="xs"
+              pointerEvents="auto"
+              borderRadius="999px"
+              bg="brand.accent"
+              color="brand.surfaceDim"
+              boxShadow="0 2px 10px rgba(12, 4, 16, 0.6)"
+              _hover={{ filter: "brightness(1.1)" }}
+              rightIcon={<TbChevronDown />}
+              onClick={promptOptions.showMore}
+            >
+              More options
+            </Button>
+          </Flex>
+        </Box>
       )}
     </Flex>
   );
