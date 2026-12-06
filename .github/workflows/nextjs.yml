@@ -33,13 +33,16 @@ jobs:
         uses: actions/checkout@v4
       # One lockfile (issue #1740): package-lock.json is the only one. A second
       # lockfile means the deployed build and the tested tree can drift apart
-      # again, so fail before installing anything.
+      # again, so fail before installing anything. npm-shrinkwrap.json is on
+      # the list because npm ci silently prefers it over package-lock.json.
+      # Repo root only: this build installs from the root, and the lockfiles
+      # under marketing/ and gameserver/client/ are not part of it.
       - name: Fail on a second lockfile
         run: |
           found=0
-          for f in yarn.lock pnpm-lock.yaml; do
-            if [ -n "$(find . -name "$f" -not -path '*/node_modules/*' -print -quit)" ]; then
-              echo "::error::$f found. package-lock.json is the only lockfile (issue #1740); delete $f and install with npm."
+          for f in yarn.lock pnpm-lock.yaml npm-shrinkwrap.json bun.lock bun.lockb; do
+            if [ -e "$f" ]; then
+              echo "::error::$f found at the repo root. package-lock.json is the only lockfile (issue #1740); delete $f and install with npm."
               found=1
             fi
           done
@@ -47,7 +50,8 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          # .nvmrc is the one place the node version is pinned (issue #1740).
+          # .nvmrc is the node version this build uses (issue #1740).
+          # package.json "engines" only sets the floor (>=20).
           node-version-file: .nvmrc
           cache: npm
       - name: Setup Pages
