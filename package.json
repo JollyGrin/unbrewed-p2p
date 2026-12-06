@@ -2,6 +2,9 @@
   "name": "unbrewed-v2",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "20.x"
+  },
   "scripts": {
     "server": "./gameserver/unbrewed-server",
     "grok": "ngrok http 1111",
