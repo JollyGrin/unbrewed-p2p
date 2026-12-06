@@ -1,0 +1,22 @@
+{
+  "deckSlug": "harry-dresden",
+  "tagline": "Pick Mouse or Murphy, then burn your own life for power",
+  "featuredCards": [
+    {
+      "title": "Kinetic Rings",
+      "caption": "Turns card draw into a loaded spring. Bank two cards in the rings, then let go for damage and a shove that rewrites the board."
+    },
+    {
+      "title": "Ventris Cyclis ⭐",
+      "caption": "A small attack that rearranges the whole fight. Win it and the wind moves every fighter in your zone, friend and foe alike."
+    },
+    {
+      "title": "Hell's Bells!",
+      "caption": "A 4 that pays SOULFIRE back: patch up the health Dresden burned, or move both his fighters into place. It's what lets him keep spending himself."
+    },
+    {
+      "title": "FN P-90",
+      "caption": "Pick Murphy and the wizard has backup. COVER FIRE hits from range, then gets Dresden out of trouble up to 3 spaces away."
+    }
+  ]
+}
