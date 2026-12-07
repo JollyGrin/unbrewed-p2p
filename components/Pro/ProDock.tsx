@@ -12,7 +12,7 @@
  */
 import { Fragment, ReactNode, RefObject, useEffect, useRef, useState } from "react";
 import { Box, Button, Flex, Kbd, Tag, Text, Tooltip } from "@chakra-ui/react";
-import { animate, motion, useDragControls, useMotionValue } from "framer-motion";
+import { animate, motion, useDragControls, useMotionValue, useReducedMotion } from "framer-motion";
 import {
   TbArrowNarrowRight,
   TbCards,
@@ -614,9 +614,13 @@ export const ProDock = ({
   // follows it are both `p0` (issue #1717).
   const promptKey = view.prompt ? promptKeyOf(view.prompt) : "prompt";
   const [expandedPrompt, setExpandedPrompt] = useState<string | null>(null);
-  // Issue #1744: the body scrolls a new prompt's options into view once, and a cue
-  // says when options are below its fold.
-  const promptOptions = usePromptOptionsInView(view.prompt ? promptKey : null);
+  // Issue #1744: the body scrolls a new prompt's options into view once, a strip
+  // under it says when options are below its fold, and a click that our own scroll
+  // put on an option within the tap latch is swallowed.
+  const promptOptions = usePromptOptionsInView(view.prompt ? promptKey : null, {
+    latchMs: TAP_LATCH_MS,
+    reducedMotion: !!useReducedMotion(),
+  });
   // The two shells whose sheet comes and goes (the rail and the desktop dock
   // are always open) share its rules for when it shows.
   const sheetShell = mobile === "portrait" || mobile === "hud";
@@ -1005,9 +1009,15 @@ export const ProDock = ({
     />
   );
 
-  const body = (
+  const bodyScroll = (
     <Flex
       ref={promptOptions.scrollRef}
+      data-testid="pro-dock-scroll"
+      onClickCapture={promptOptions.onClickCapture}
+      // Focus lands here when the keyboard-activated cue goes away (#1744).
+      tabIndex={-1}
+      _focus={{ outline: "none" }}
+      minH={0}
       direction="column"
       gap="0.6rem"
       px="0.6rem"
@@ -1273,37 +1283,38 @@ export const ProDock = ({
           Forfeit
         </Button>
       )}
-      {/* Issue #1744: some of the prompt's options are below this scroll area's
-          fold. Pinned to its visible bottom (zero height, so it takes no room
-          and the negative margin cancels the column gap); a fade over the cut
-          plus a pill that scrolls to the options. */}
-      {promptOptions.moreBelow && (
-        <Box position="sticky" bottom={0} h={0} mt="-0.6rem" zIndex={1} pointerEvents="none" flexShrink={0}>
-          <Box
-            position="absolute"
-            left="-0.6rem"
-            right="-0.6rem"
-            bottom="-0.6rem"
-            h="3.5rem"
-            bgGradient="linear(to-t, rgba(38, 20, 43, 0.95), rgba(38, 20, 43, 0))"
-          />
-          <Flex position="absolute" left={0} right={0} bottom="0.1rem" justify="center">
-            <Button
-              data-testid="pro-prompt-more-options"
-              size="xs"
-              pointerEvents="auto"
-              borderRadius="999px"
-              bg="brand.accent"
-              color="brand.surfaceDim"
-              boxShadow="0 2px 10px rgba(12, 4, 16, 0.6)"
-              _hover={{ filter: "brightness(1.1)" }}
-              rightIcon={<TbChevronDown />}
-              onClick={promptOptions.showMore}
-            >
-              More options
-            </Button>
-          </Flex>
-        </Box>
+    </Flex>
+  );
+
+  // Issue #1744: the scroll area plus, while options are below its fold, a strip of
+  // its own UNDER it (never over it: it can never cover an option or pass a click
+  // to one). Always wrapped, so the scroll element never remounts as the strip
+  // comes and goes.
+  const body = (
+    <Flex direction="column" minH={0}>
+      {bodyScroll}
+      {promptOptions.cue.shown && (
+        <Flex
+          data-testid="pro-prompt-more-options-strip"
+          flexShrink={0}
+          justify="center"
+          py="0.3rem"
+          borderTop="1px solid rgba(231, 204, 152, 0.25)"
+          boxShadow="0 -10px 14px -10px rgba(12, 4, 16, 0.85)"
+        >
+          <Button
+            data-testid="pro-prompt-more-options"
+            size="xs"
+            borderRadius="999px"
+            bg="brand.accent"
+            color="brand.surfaceDim"
+            _hover={{ filter: "brightness(1.1)" }}
+            rightIcon={<TbChevronDown />}
+            onClick={promptOptions.cue.onActivate}
+          >
+            More options
+          </Button>
+        </Flex>
       )}
     </Flex>
   );

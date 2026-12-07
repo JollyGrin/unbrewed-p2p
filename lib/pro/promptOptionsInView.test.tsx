@@ -1,4 +1,4 @@
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import {
   OptionsGeometry,
   PROMPT_OPTIONS_ATTR,
@@ -6,6 +6,7 @@ import {
   optionsBelowFold,
   optionsScrollTop,
   promptOptionsMark,
+  swallowsOptionClick,
   usePromptOptionsInView,
 } from "./promptOptionsInView";
 
@@ -67,28 +68,70 @@ describe("promptOptionsMark", () => {
   });
 });
 
+describe("swallowsOptionClick", () => {
+  const at = { now: 1000, latchUntil: 1500, detail: 1, onOption: true };
+  it("swallows a pointer click on an option inside the latch", () => {
+    expect(swallowsOptionClick(at)).toBe(true);
+  });
+  it("lets it through once the latch has run out, off an option, or from the keyboard", () => {
+    expect(swallowsOptionClick({ ...at, now: 1500 })).toBe(false);
+    expect(swallowsOptionClick({ ...at, onOption: false })).toBe(false);
+    expect(swallowsOptionClick({ ...at, detail: 0 })).toBe(false);
+  });
+  it("never swallows when this code has not scrolled (latch 0)", () => {
+    expect(swallowsOptionClick({ ...at, latchUntil: 0 })).toBe(false);
+  });
+});
+
 // --- the hook, against a scroll area with faked geometry (jsdom has no layout) ---
 
 type Layout = { viewH: number; contentH: number; optsTop: number; optsBottom: number };
+const LATCH = 700;
 
-function fakeLayout(scroller: HTMLElement, layout: () => Layout) {
-  Object.defineProperty(scroller, "clientHeight", { configurable: true, get: () => layout().viewH });
-  Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => layout().contentH });
-  scroller.getBoundingClientRect = () => ({ top: 0, bottom: layout().viewH }) as DOMRect;
-  // Option rows sit at fixed content offsets; on screen they move up as the area scrolls.
-  for (const el of Array.from(scroller.querySelectorAll<HTMLElement>(`[${PROMPT_OPTIONS_ATTR}]`))) {
-    el.getBoundingClientRect = () =>
-      ({ top: layout().optsTop - scroller.scrollTop, bottom: layout().optsBottom - scroller.scrollTop }) as DOMRect;
-  }
+/** Geometry for every element: the scroll area by test id, option rows by the mark. */
+let layout: Layout;
+const soulfireLayout: Layout = { viewH: 764, contentH: 1164, optsTop: 862, optsBottom: 1069 };
+const small: Layout = { viewH: 150, contentH: 1164, optsTop: 862, optsBottom: 1069 };
+
+function fakeGeometry() {
+  const isScroller = (el: Element) => el.getAttribute("data-testid") === "scroller";
+  jest.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return isScroller(this) ? layout.viewH : 0;
+  });
+  jest.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return isScroller(this) ? layout.contentH : 0;
+  });
+  jest.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (isScroller(this)) return { top: 0, bottom: layout.viewH } as DOMRect;
+    if (this.hasAttribute(PROMPT_OPTIONS_ATTR)) {
+      // Option rows sit at fixed content offsets; on screen they move up as the area scrolls.
+      const sc = this.closest('[data-testid="scroller"]') as HTMLElement;
+      return { top: layout.optsTop - sc.scrollTop, bottom: layout.optsBottom - sc.scrollTop } as DOMRect;
+    }
+    return { top: 0, bottom: 0 } as DOMRect;
+  });
 }
 
-function Dock({ promptKey, marked, tick }: { promptKey: string | null; marked: boolean; tick?: number }) {
-  const { scrollRef, moreBelow, showMore } = usePromptOptionsInView(promptKey);
+type DockProps = { promptKey: string | null; marked: boolean; shell?: string; reducedMotion?: boolean; tick?: number };
+const answered: string[] = [];
+
+function Dock({ promptKey, marked, shell = "a", reducedMotion = false, tick }: DockProps) {
+  const { scrollRef, onClickCapture, cue } = usePromptOptionsInView(promptKey, { latchMs: LATCH, reducedMotion });
   return (
-    <div ref={scrollRef} data-testid="scroller" data-tick={tick}>
-      <div {...(marked ? { [PROMPT_OPTIONS_ATTR]: "" } : {})}>options</div>
-      {moreBelow && (
-        <button data-testid="more" onClick={showMore}>
+    <div>
+      {/* `shell` remounts the scroll element, as a phone sheet reopening does */}
+      <div key={shell} ref={scrollRef} data-testid="scroller" data-tick={tick} tabIndex={-1} onClickCapture={onClickCapture}>
+        <div {...(marked ? { [PROMPT_OPTIONS_ATTR]: "" } : {})}>
+          <button data-testid="option" onClick={() => answered.push(String(promptKey))}>
+            option
+          </button>
+        </div>
+        <button data-testid="other" onClick={() => answered.push("other")}>
+          undo
+        </button>
+      </div>
+      {cue.shown && (
+        <button data-testid="more" onClick={cue.onActivate}>
           More options
         </button>
       )}
@@ -97,95 +140,290 @@ function Dock({ promptKey, marked, tick }: { promptKey: string | null; marked: b
 }
 
 describe("usePromptOptionsInView", () => {
-  let rafQueue: FrameRequestCallback[];
   beforeEach(() => {
-    rafQueue = [];
-    jest.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
-      rafQueue.push(cb);
-      return rafQueue.length;
-    });
-    jest.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    jest.useFakeTimers();
+    layout = soulfireLayout;
+    fakeGeometry();
+    answered.length = 0;
   });
-  afterEach(() => jest.restoreAllMocks());
-  const flushFrames = () =>
-    act(() => {
-      const q = rafQueue;
-      rafQueue = [];
-      q.forEach((cb) => cb(0));
-    });
-
-  const soulfireLayout: Layout = { viewH: 764, contentH: 1164, optsTop: 862, optsBottom: 1069 };
-
-  function mount(props: { promptKey: string | null; marked: boolean }, layout: Layout = soulfireLayout) {
-    const utils = render(<Dock {...props} />);
-    const scroller = utils.getByTestId("scroller");
-    fakeLayout(scroller, () => layout);
-    return { ...utils, scroller };
-  }
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+  /** One animation frame (the scroll waits for the panels above to lay out). */
+  const frame = () => act(() => void jest.advanceTimersByTime(20));
+  const later = (ms: number) => act(() => void jest.advanceTimersByTime(ms));
+  const scroller = (q: ReturnType<typeof render>) => q.getByTestId("scroller");
+  /** Open prompt `key` in a mounted dock: the prompt and its marked options arrive in one render. */
+  const open = (key = "p1", extra: Partial<DockProps> = {}) => {
+    const q = render(<Dock promptKey={null} marked={false} {...extra} />);
+    q.rerender(<Dock promptKey={key} marked {...extra} />);
+    return q;
+  };
+  const pointerClick = (el: HTMLElement) => fireEvent.click(el, { detail: 1 });
 
   it("scrolls a new prompt's options into view once, a frame after it opens", () => {
-    const { scroller, rerender } = mount({ promptKey: null, marked: false });
-    rerender(<Dock promptKey="p1" marked />);
-    fakeLayout(scroller, () => soulfireLayout);
-    rerender(<Dock promptKey="p1" marked tick={1} />);
-    expect(scroller.scrollTop).toBe(0);
-    flushFrames();
-    expect(scroller.scrollTop).toBe(313);
+    const q = open();
+    expect(scroller(q).scrollTop).toBe(0);
+    frame();
+    expect(scroller(q).scrollTop).toBe(313);
+  });
+
+  it("schedules exactly one frame however often the dock re-renders inside it", () => {
+    const raf = jest.spyOn(window, "requestAnimationFrame");
+    const q = open();
+    q.rerender(<Dock promptKey="p1" marked tick={1} />);
+    q.rerender(<Dock promptKey="p1" marked tick={2} />);
+    expect(raf).toHaveBeenCalledTimes(1);
+    frame();
+    expect(scroller(q).scrollTop).toBe(313);
   });
 
   it("never fights the player's own scrolling while the same prompt is open", () => {
-    const { scroller, rerender } = mount({ promptKey: null, marked: false });
-    rerender(<Dock promptKey="p1" marked />);
-    fakeLayout(scroller, () => soulfireLayout);
-    rerender(<Dock promptKey="p1" marked tick={1} />);
-    flushFrames();
-    scroller.scrollTop = 0; // the player scrolls back up to read the combat
-    rerender(<Dock promptKey="p1" marked tick={2} />);
-    rerender(<Dock promptKey="p1" marked tick={3} />);
-    flushFrames();
-    expect(scroller.scrollTop).toBe(0);
+    const q = open();
+    frame();
+    scroller(q).scrollTop = 0; // the player scrolls back up to read the combat
+    q.rerender(<Dock promptKey="p1" marked tick={2} />);
+    q.rerender(<Dock promptKey="p1" marked tick={3} />);
+    frame();
+    expect(scroller(q).scrollTop).toBe(0);
   });
 
   it("scrolls again for the next prompt", () => {
-    const { scroller, rerender } = mount({ promptKey: null, marked: false });
-    rerender(<Dock promptKey="p1" marked />);
-    fakeLayout(scroller, () => soulfireLayout);
-    rerender(<Dock promptKey="p1" marked tick={1} />);
-    flushFrames();
-    scroller.scrollTop = 0;
-    rerender(<Dock promptKey="p2" marked />);
-    fakeLayout(scroller, () => soulfireLayout);
-    rerender(<Dock promptKey="p2" marked tick={1} />);
-    flushFrames();
-    expect(scroller.scrollTop).toBe(313);
+    const q = open();
+    frame();
+    scroller(q).scrollTop = 0;
+    q.rerender(<Dock promptKey="p2" marked />);
+    frame();
+    expect(scroller(q).scrollTop).toBe(313);
+  });
+
+  it("scrolls again when a prompt closes and the same one reopens", () => {
+    const q = open();
+    frame();
+    scroller(q).scrollTop = 0;
+    q.rerender(<Dock promptKey={null} marked={false} />);
+    q.rerender(<Dock promptKey="p1" marked />);
+    frame();
+    expect(scroller(q).scrollTop).toBe(313);
+  });
+
+  it("scrolls the same prompt once more in a new scroll element (sheet reopened, rotation)", () => {
+    const q = open();
+    frame();
+    q.rerender(<Dock promptKey="p1" marked shell="b" />);
+    expect(scroller(q).scrollTop).toBe(0);
+    frame();
+    expect(scroller(q).scrollTop).toBe(313);
+  });
+
+  it("never scrolls for a mark that appears later in the prompt's life", () => {
+    const q = render(<Dock promptKey={null} marked={false} />);
+    q.rerender(<Dock promptKey="p1" marked={false} />); // a board-target prompt opens
+    frame();
+    scroller(q).scrollTop = 40; // the player scrolls
+    q.rerender(<Dock promptKey="p1" marked />); // its board hint goes away (pose pick)
+    frame();
+    expect(scroller(q).scrollTop).toBe(40);
   });
 
   it("does nothing for a prompt without marked options (opponent's, board-target, multi-pick)", () => {
-    const { scroller, rerender } = mount({ promptKey: "p1", marked: false });
-    rerender(<Dock promptKey="p1" marked={false} tick={1} />);
-    flushFrames();
-    expect(rafQueue).toHaveLength(0);
-    expect(scroller.scrollTop).toBe(0);
+    const raf = jest.spyOn(window, "requestAnimationFrame");
+    const q = render(<Dock promptKey={null} marked={false} />);
+    q.rerender(<Dock promptKey="p1" marked={false} />);
+    frame();
+    expect(raf).not.toHaveBeenCalled();
+    expect(scroller(q).scrollTop).toBe(0);
+    expect(q.queryByTestId("more")).toBeNull();
   });
 
-  it("shows the cue while options are below the fold and scrolls to them from it", () => {
-    // Too short to fit the list: the auto-scroll starts at the options, the rest is below.
-    const small: Layout = { viewH: 150, contentH: 1164, optsTop: 862, optsBottom: 1069 };
-    const { scroller, rerender, queryByTestId, getByTestId } = mount({ promptKey: null, marked: false }, small);
-    rerender(<Dock promptKey="p1" marked />);
-    fakeLayout(scroller, () => small);
-    rerender(<Dock promptKey="p1" marked tick={1} />);
-    flushFrames();
-    expect(scroller.scrollTop).toBe(854);
-    expect(queryByTestId("more")).not.toBeNull();
-    act(() => {
-      getByTestId("more").click();
+  it("drops the pending scroll when the dock unmounts", () => {
+    const cancel = jest.spyOn(window, "cancelAnimationFrame");
+    const q = open();
+    q.unmount();
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops the pending scroll when the scroll element changes, and scrolls the new one", () => {
+    const cancel = jest.spyOn(window, "cancelAnimationFrame");
+    const q = open();
+    const first = scroller(q);
+    q.rerender(<Dock promptKey="p1" marked shell="b" />);
+    expect(cancel).toHaveBeenCalled();
+    frame();
+    expect(first.scrollTop).toBe(0);
+    expect(scroller(q).scrollTop).toBe(313);
+  });
+
+  it("cancels the frame of a prompt replaced inside it", () => {
+    const cancel = jest.spyOn(window, "cancelAnimationFrame");
+    const q = open();
+    q.rerender(<Dock promptKey="p2" marked />);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    frame();
+    expect(scroller(q).scrollTop).toBe(313);
+  });
+
+  it("hides the previous prompt's cue until the next prompt's opening scroll has run", () => {
+    layout = small;
+    const q = open();
+    frame();
+    expect(q.getByTestId("more")).toBeTruthy();
+    layout = soulfireLayout;
+    q.rerender(<Dock promptKey="p2" marked />);
+    expect(q.queryByTestId("more")).toBeNull();
+  });
+
+  it("does not show the cue before the opening scroll has run (no flash)", () => {
+    const q = open();
+    expect(q.queryByTestId("more")).toBeNull();
+    frame();
+    expect(q.queryByTestId("more")).toBeNull(); // the scroll made it moot
+  });
+
+  it("follows the scroll area's size: window resize and ResizeObserver", () => {
+    const watched: { cb: () => void; els: Element[] }[] = [];
+    const observed = () => watched.filter((w) => w.els.length > 0).forEach((w) => w.cb());
+    const RO = (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
+      w: { cb: () => void; els: Element[] };
+      constructor(cb: () => void) {
+        this.w = { cb, els: [] };
+        watched.push(this.w);
+      }
+      observe(el: Element) {
+        this.w.els.push(el);
+      }
+      disconnect() {
+        this.w.els = [];
+      }
+    };
+    try {
+      const q = open();
+      frame();
+      expect(q.queryByTestId("more")).toBeNull();
+      layout = { ...soulfireLayout, viewH: 600 }; // the window got shorter
+      act(() => void window.dispatchEvent(new Event("resize")));
+      expect(q.queryByTestId("more")).not.toBeNull();
+      layout = soulfireLayout;
+      act(() => observed());
+      expect(q.queryByTestId("more")).toBeNull();
+    } finally {
+      (globalThis as { ResizeObserver?: unknown }).ResizeObserver = RO;
+    }
+  });
+
+  describe("click guard", () => {
+    it("swallows a click on an option inside the latch after the opening scroll", () => {
+      const q = open();
+      frame();
+      later(LATCH - 100);
+      pointerClick(q.getByTestId("option"));
+      expect(answered).toEqual([]);
     });
-    // one page: 854 + (150 - 48), short of the bottom (1069 + 8 - 150 = 927)
-    expect(scroller.scrollTop).toBe(927);
-    act(() => {
-      scroller.dispatchEvent(new Event("scroll"));
+
+    it("answers a click once the latch has run out", () => {
+      const q = open();
+      frame();
+      later(LATCH + 1);
+      pointerClick(q.getByTestId("option"));
+      expect(answered).toEqual(["p1"]);
     });
-    expect(queryByTestId("more")).toBeNull();
+
+    it("answers at once when nothing was scrolled", () => {
+      layout = { ...soulfireLayout, optsTop: 300, optsBottom: 500 }; // already in view
+      const q = open();
+      frame();
+      expect(scroller(q).scrollTop).toBe(0);
+      pointerClick(q.getByTestId("option"));
+      expect(answered).toEqual(["p1"]);
+    });
+
+    it("never swallows keyboard activation or a click off the options", () => {
+      const q = open();
+      frame();
+      fireEvent.click(q.getByTestId("option"), { detail: 0 });
+      pointerClick(q.getByTestId("other"));
+      expect(answered).toEqual(["p1", "other"]);
+    });
+  });
+
+  describe("the cue", () => {
+    it("shows while options are below the fold after the opening scroll, and scrolls to them", () => {
+      layout = small; // too short: the scroll starts at the options
+      const q = open();
+      frame();
+      expect(scroller(q).scrollTop).toBe(854);
+      expect(q.getByTestId("more")).toBeTruthy();
+      later(LATCH + 1);
+      act(() => void fireEvent.click(q.getByTestId("more"), { detail: 1 }));
+      // one page: 854 + (150 - 48) = 956, but the list's bottom (1069 + 8 - 150 = 927) comes first
+      expect(scroller(q).scrollTop).toBe(927);
+    });
+
+    it("stays mounted and inert through the latch after its own scroll, so a second click does nothing", () => {
+      layout = small;
+      const q = open();
+      frame();
+      later(LATCH + 1);
+      const more = q.getByTestId("more");
+      act(() => void fireEvent.click(more, { detail: 1 }));
+      act(() => void scroller(q).dispatchEvent(new Event("scroll"))); // options now all in view
+      expect(q.getByTestId("more")).toBe(more); // still there, same place
+      scroller(q).scrollTop = 900;
+      act(() => void fireEvent.click(more, { detail: 1 }));
+      expect(scroller(q).scrollTop).toBe(900); // the second click did not scroll
+      pointerClick(q.getByTestId("option"));
+      expect(answered).toEqual([]); // and an option under the pointer is guarded
+      scroller(q).scrollTop = 927;
+      act(() => void scroller(q).dispatchEvent(new Event("scroll")));
+      later(LATCH + 2);
+      expect(q.queryByTestId("more")).toBeNull();
+    });
+
+    it("scrolls smoothly, extending the latch while that scroll moves, and instantly under reduced motion", () => {
+      layout = small;
+      const scrollTo = jest.fn();
+      (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo = scrollTo;
+      try {
+        const q = open();
+        frame();
+        later(LATCH + 1);
+        act(() => void fireEvent.click(q.getByTestId("more"), { detail: 1 }));
+        expect(scrollTo).toHaveBeenCalledWith({ top: 927, behavior: "smooth" });
+        // the smooth scroll is still moving 600 ms later: the latch runs from its end
+        later(600);
+        scroller(q).scrollTop = 900;
+        act(() => void scroller(q).dispatchEvent(new Event("scroll")));
+        later(600);
+        pointerClick(q.getByTestId("option"));
+        expect(answered).toEqual([]);
+
+        q.unmount();
+        scrollTo.mockClear();
+        const r = open("p2", { reducedMotion: true });
+        frame();
+        later(LATCH + 1);
+        act(() => void fireEvent.click(r.getByTestId("more"), { detail: 1 }));
+        expect(scrollTo).not.toHaveBeenCalled();
+        expect(scroller(r).scrollTop).toBe(927);
+      } finally {
+        delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
+      }
+    });
+
+    it("hands focus to the scroll area when a keyboard-activated cue goes away", () => {
+      layout = small;
+      const q = open();
+      frame();
+      later(LATCH + 1);
+      const more = q.getByTestId("more");
+      more.focus();
+      act(() => void fireEvent.click(more, { detail: 0 }));
+      act(() => void scroller(q).dispatchEvent(new Event("scroll")));
+      later(LATCH + 2); // jsdom drops focus to the body as the cue unmounts
+      expect(q.queryByTestId("more")).toBeNull();
+      expect(document.activeElement).toBe(scroller(q));
+    });
   });
 });

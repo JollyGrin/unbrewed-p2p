@@ -12,15 +12,28 @@
  *   context card above it as fits). When the list is taller than the scroll area
  *   it starts at the options instead, and the cue says more is below;
  * - while any option is below the visible bottom, the dock shows a "more options"
- *   cue that scrolls to them.
+ *   cue that scrolls to them. The cue is a strip of its own UNDER the scroll area,
+ *   never over it, so it can never cover an option or hand a click to one;
+ * - for `latchMs` (the dock's TAP_LATCH_MS) after any scroll this code makes, a
+ *   click on an option is swallowed: the option got under the pointer by our
+ *   scroll, not by the player's aim (a double click on "Defend with …" used to
+ *   answer the prompt the first click opened). Nothing is swallowed when nothing
+ *   was scrolled, and keyboard activation (detail 0) is never swallowed.
  *
  * The option list is found by `PROMPT_OPTIONS_ATTR`, which PromptPanel puts on its
  * card-face row and its button row only for a prompt the seat answers with them —
  * not for the opponent's prompt, a board-target prompt, or a multi-pick, which
- * therefore behave exactly as before (the mulligan has its own panel). Only the scroll area's own `scrollTop` is
- * set, never `scrollIntoView`, so the page and the board never move.
+ * therefore behave exactly as before (the mulligan has its own panel). Only the
+ * scroll area's own `scrollTop` is set, never `scrollIntoView`, so the page and the
+ * board never move.
+ *
+ * The auto-scroll belongs to the prompt's OPENING: it runs the first time a prompt
+ * is seen in a scroll element, and only if its options are marked then. A mark
+ * that appears later in the prompt's life (a board-target prompt whose board hint
+ * goes away during a pose pick) never scrolls. The same prompt in a new scroll
+ * element (the phone sheet reopened, a rotation) gets its one scroll there.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { MouseEvent as ReactMouseEvent, useCallback, useEffect, useRef, useState } from "react";
 
 export const PROMPT_OPTIONS_ATTR = "data-prompt-options";
 
@@ -87,25 +100,61 @@ export const measureOptions = (scroller: HTMLElement): OptionsGeometry | null =>
 };
 
 /**
- * Wire a scroll area to the rule above. `promptKey` names the open prompt (null
- * when none): the auto-scroll runs once per key, the first time that prompt's
- * option list is on screen, so a re-render, a new view of the same prompt or the
- * player's own scrolling never triggers it again.
- *
- * Returns the scroll area's callback ref, whether the cue should show, and the
- * cue's action.
+ * Whether a click on a prompt option must be swallowed: pointer clicks (detail > 0)
+ * on an option, before `latchUntil` (set by a scroll this code made).
  */
-export const usePromptOptionsInView = (promptKey: string | null) => {
+export const swallowsOptionClick = (c: { now: number; latchUntil: number; detail: number; onOption: boolean }): boolean =>
+  c.onOption && c.detail > 0 && c.now < c.latchUntil;
+
+/** A smooth scroll this code started that is still running; it stops extending the latch after this long. */
+const INFLIGHT_MAX_MS = 2000;
+
+const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+
+export type PromptOptionsInViewOptions = {
+  /** How long after our own scroll a click on an option is swallowed (TAP_LATCH_MS). */
+  latchMs: number;
+  /** The page's reduced-motion flag: the cue then scrolls instantly. */
+  reducedMotion?: boolean;
+};
+
+/**
+ * Wire a scroll area to the rules above. `promptKey` names the open prompt (null
+ * when none).
+ *
+ * Returns the scroll area's callback ref and click-capture guard, and the cue:
+ * `shown` (render the strip), `onActivate` (its button's click).
+ */
+export const usePromptOptionsInView = (promptKey: string | null, { latchMs, reducedMotion = false }: PromptOptionsInViewOptions) => {
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const [moreBelow, setMoreBelow] = useState(false);
-  const scrolledFor = useRef<string | null>(null);
+  // The cue stays mounted (and inert) until the latch after its own scroll ends,
+  // so its strip never turns into scroll area under a second click.
+  const [held, setHeld] = useState(false);
+  /** The prompt key this scroll element has seen open (null: none open). */
+  const seen = useRef<{ el: HTMLElement | null; key: string | null }>({ el: null, key: null });
   const pending = useRef<number | null>(null);
+  const latchUntil = useRef(0);
+  const inflight = useRef<{ top: number; startedAt: number } | null>(null);
+  const refocus = useRef(false);
 
   const refresh = useCallback(() => {
-    if (!scroller) return;
+    if (!scroller || pending.current != null) return;
     const g = measureOptions(scroller);
     setMoreBelow(!!g && optionsBelowFold(g));
   }, [scroller]);
+
+  const hookScroll = useCallback(
+    (top: number, smooth: boolean) => {
+      if (!scroller) return;
+      const t = now();
+      latchUntil.current = t + latchMs;
+      inflight.current = { top, startedAt: t };
+      if (smooth && typeof scroller.scrollTo === "function") scroller.scrollTo({ top, behavior: "smooth" });
+      else scroller.scrollTop = top;
+    },
+    [scroller, latchMs],
+  );
 
   // Every render: the option list mounts and moves with the content above it
   // (the combat panel, the context card), none of which this hook owns. The
@@ -113,24 +162,28 @@ export const usePromptOptionsInView = (promptKey: string | null) => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!scroller) return;
+    if (seen.current.el !== scroller || seen.current.key !== promptKey) {
+      // First sight of this prompt (or of no prompt) in this scroll element.
+      seen.current = { el: scroller, key: promptKey };
+      if (pending.current != null) cancelAnimationFrame(pending.current);
+      pending.current = null;
+      if (promptKey && measureOptions(scroller)) {
+        // One frame later, once the panels above have laid out. The cue waits for
+        // it too, so it never flashes before the scroll that may make it moot.
+        pending.current = requestAnimationFrame(() => {
+          pending.current = null;
+          const g = measureOptions(scroller);
+          const target = g ? optionsScrollTop(g) : null;
+          if (target != null) hookScroll(target, false);
+          refresh();
+        });
+        setMoreBelow(false);
+        return;
+      }
+    }
     if (!promptKey) {
-      scrolledFor.current = null;
       setMoreBelow(false);
       return;
-    }
-    if (scrolledFor.current !== promptKey && pending.current == null && measureOptions(scroller)) {
-      // One frame later, once the panels above have laid out. Not cancelled by the
-      // next render (a view update can land inside that frame): it is marked done
-      // only when it has run.
-      const key = promptKey;
-      pending.current = requestAnimationFrame(() => {
-        pending.current = null;
-        scrolledFor.current = key;
-        const g = measureOptions(scroller);
-        const target = g ? optionsScrollTop(g) : null;
-        if (target != null) scroller.scrollTop = target;
-        refresh();
-      });
     }
     refresh();
   });
@@ -146,25 +199,71 @@ export const usePromptOptionsInView = (promptKey: string | null) => {
 
   useEffect(() => {
     if (!scroller) return;
-    scroller.addEventListener("scroll", refresh, { passive: true });
+    const onScroll = () => {
+      const f = inflight.current;
+      if (f) {
+        const t = now();
+        // Our own (smooth) scroll is still moving content: the latch runs from its end.
+        latchUntil.current = t + latchMs;
+        if (Math.abs(scroller.scrollTop - f.top) <= 1 || t - f.startedAt > INFLIGHT_MAX_MS) inflight.current = null;
+      }
+      refresh();
+    };
+    scroller.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", refresh);
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => refresh());
     ro?.observe(scroller);
     return () => {
-      scroller.removeEventListener("scroll", refresh);
+      scroller.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", refresh);
       ro?.disconnect();
     };
-  }, [scroller, refresh]);
+  }, [scroller, refresh, latchMs]);
 
-  const showMore = useCallback(() => {
-    if (!scroller) return;
-    const g = measureOptions(scroller);
-    if (!g) return;
-    const top = moreOptionsScrollTop(g);
-    if (typeof scroller.scrollTo === "function") scroller.scrollTo({ top, behavior: "smooth" });
-    else scroller.scrollTop = top;
-  }, [scroller]);
+  // Release the held cue once the latch has run out (it may have been extended).
+  useEffect(() => {
+    if (!held) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = () => {
+      const left = latchUntil.current - now();
+      if (left > 0) timer = setTimeout(check, left + 1);
+      else setHeld(false);
+    };
+    timer = setTimeout(check, Math.max(latchUntil.current - now(), 0) + 1);
+    return () => clearTimeout(timer);
+  }, [held]);
 
-  return { scrollRef: setScroller, moreBelow, showMore };
+  const shown = moreBelow || held;
+
+  // A cue activated from the keyboard that goes away hands focus to the scroll
+  // area (not the page body), where arrow keys keep scrolling the options.
+  useEffect(() => {
+    if (shown || !refocus.current || !scroller) return;
+    refocus.current = false;
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    if (!active || active === document.body) scroller.focus({ preventScroll: true });
+  }, [shown, scroller]);
+
+  const onActivate = useCallback(
+    (e: ReactMouseEvent) => {
+      if (!scroller || now() < latchUntil.current) return; // inert while held
+      const g = measureOptions(scroller);
+      if (!g) return;
+      refocus.current = e.detail === 0;
+      hookScroll(moreOptionsScrollTop(g), !reducedMotion);
+      setHeld(true);
+    },
+    [scroller, hookScroll, reducedMotion],
+  );
+
+  const onClickCapture = useCallback((e: ReactMouseEvent) => {
+    const target = e.target as Element | null;
+    const onOption = !!target?.closest?.(`[${PROMPT_OPTIONS_ATTR}]`);
+    if (swallowsOptionClick({ now: now(), latchUntil: latchUntil.current, detail: e.detail, onOption })) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  }, []);
+
+  return { scrollRef: setScroller, onClickCapture, cue: { shown, onActivate } };
 };
