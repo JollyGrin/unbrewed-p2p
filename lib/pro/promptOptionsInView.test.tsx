@@ -5,6 +5,9 @@ import {
   moreOptionsScrollTop,
   optionsBelowFold,
   optionsScrollTop,
+  INFLIGHT_MAX_MS,
+  eventTime,
+  latchEnd,
   promptOptionsMark,
   swallowsOptionClick,
   usePromptOptionsInView,
@@ -138,6 +141,27 @@ function Dock({ promptKey, marked, shell = "a", reducedMotion = false, tick }: D
     </div>
   );
 }
+
+describe("eventTime", () => {
+  it("uses the event's own timeStamp on the performance clock", () => {
+    expect(eventTime(406, 1148)).toBe(406);
+  });
+  it("falls back to now for a missing or epoch timeStamp", () => {
+    expect(eventTime(undefined, 1148)).toBe(1148);
+    expect(eventTime(0, 1148)).toBe(1148);
+    expect(eventTime(1_765_000_000_000, 1148)).toBe(1148);
+  });
+});
+
+describe("latchEnd", () => {
+  it("is the latch while no smooth scroll of ours is in flight", () => {
+    expect(latchEnd(700, null, 900)).toBe(700);
+  });
+  it("stays open while our smooth scroll may still be moving, up to its cap", () => {
+    expect(latchEnd(700, 0, 900)).toBeGreaterThan(900);
+    expect(latchEnd(700, 0, INFLIGHT_MAX_MS)).toBe(700);
+  });
+});
 
 describe("usePromptOptionsInView", () => {
   beforeEach(() => {
@@ -346,6 +370,134 @@ describe("usePromptOptionsInView", () => {
       pointerClick(q.getByTestId("other"));
       expect(answered).toEqual(["p1", "other"]);
     });
+  });
+
+  /** A pointer click whose own timeStamp is `ts` (the moment the player clicked). */
+  const clickAt = (el: HTMLElement, ts: number) => {
+    const ev = new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 });
+    Object.defineProperty(ev, "timeStamp", { value: ts });
+    act(() => void el.dispatchEvent(ev));
+  };
+
+  describe("click guard by the click's own time", () => {
+    it("swallows a click made inside the latch but dispatched after it (a long task in between)", () => {
+      const q = open();
+      frame();
+      const scrolledAt = performance.now();
+      later(LATCH + 500); // the main thread was busy; the click is only dispatched now
+      clickAt(q.getByTestId("option"), scrolledAt + 260);
+      expect(answered).toEqual([]);
+    });
+
+    it("answers a click made after the latch", () => {
+      const q = open();
+      frame();
+      const scrolledAt = performance.now();
+      later(LATCH + 500);
+      clickAt(q.getByTestId("option"), scrolledAt + LATCH + 100);
+      expect(answered).toEqual(["p1"]);
+    });
+  });
+
+  describe("the cue's smooth scroll", () => {
+    let scrollTo: jest.Mock;
+    beforeEach(() => {
+      layout = small;
+      scrollTo = jest.fn();
+      (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo = scrollTo;
+    });
+    afterEach(() => {
+      delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
+    });
+    /** Open, let the opening latch run out, then use the cue: a smooth scroll starts. */
+    const startCueScroll = () => {
+      const q = open();
+      frame();
+      later(LATCH + 1);
+      act(() => void fireEvent.click(q.getByTestId("more"), { detail: 1 }));
+      expect(scrollTo).toHaveBeenCalledWith({ top: 927, behavior: "smooth" });
+      return q;
+    };
+
+    it("keeps the latch open while it may still be moving, even with no scroll events (compositor, janky main thread)", () => {
+      const q = startCueScroll();
+      later(LATCH + 200);
+      pointerClick(q.getByTestId("option"));
+      expect(answered).toEqual([]);
+      later(INFLIGHT_MAX_MS - LATCH);
+      pointerClick(q.getByTestId("option"));
+      expect(answered).toEqual(["p1"]);
+    });
+
+    it("stops counting as ours once the player's own scroll input interrupts it", () => {
+      const q = startCueScroll();
+      act(() => void scroller(q).dispatchEvent(new Event("wheel")));
+      later(LATCH + 100);
+      // the player's own scroll, after the cue's latch: it must not extend the latch
+      scroller(q).scrollTop = 880;
+      act(() => void scroller(q).dispatchEvent(new Event("scroll")));
+      later(240);
+      pointerClick(q.getByTestId("option"));
+      expect(answered).toEqual(["p1"]);
+    });
+
+    it("ends at scrollend: a later scroll is the player's and does not extend the latch", () => {
+      const q = startCueScroll();
+      later(300);
+      act(() => void scroller(q).dispatchEvent(new Event("scrollend")));
+      later(500); // the player drags the scrollbar (no wheel / touch / key input)
+      scroller(q).scrollTop = 880;
+      act(() => void scroller(q).dispatchEvent(new Event("scroll")));
+      later(300); // past scrollend's latch (300 + 700), within what that scroll would have extended
+      pointerClick(q.getByTestId("option"));
+      expect(answered).toEqual(["p1"]);
+    });
+
+    it("stops counting as ours after its cap, even if scroll events keep coming", () => {
+      const q = startCueScroll();
+      later(INFLIGHT_MAX_MS + 200);
+      scroller(q).scrollTop = 880; // a scroll after the cap is not ours
+      act(() => void scroller(q).dispatchEvent(new Event("scroll")));
+      later(100);
+      pointerClick(q.getByTestId("option"));
+      expect(answered).toEqual(["p1"]);
+    });
+
+    it("runs the latch from scrollend", () => {
+      const q = startCueScroll();
+      later(300);
+      act(() => void scroller(q).dispatchEvent(new Event("scrollend")));
+      later(LATCH - 100);
+      pointerClick(q.getByTestId("option"));
+      expect(answered).toEqual([]);
+      later(200);
+      pointerClick(q.getByTestId("option"));
+      expect(answered).toEqual(["p1"]);
+    });
+  });
+
+  it("shows no cue from a re-render, scroll or resize while the opening frame is pending", () => {
+    layout = small;
+    const q = open();
+    q.rerender(<Dock promptKey="p1" marked tick={1} />);
+    act(() => void scroller(q).dispatchEvent(new Event("scroll")));
+    act(() => void window.dispatchEvent(new Event("resize")));
+    expect(q.queryByTestId("more")).toBeNull();
+  });
+
+  it("drops the previous prompt's held cue when a prompt whose options fit opens", () => {
+    layout = small;
+    const q = open();
+    frame();
+    later(LATCH + 1);
+    act(() => void fireEvent.click(q.getByTestId("more"), { detail: 1 }));
+    act(() => void scroller(q).dispatchEvent(new Event("scroll")));
+    expect(q.getByTestId("more")).toBeTruthy(); // held through its latch
+    layout = { ...soulfireLayout, optsTop: 300, optsBottom: 500 };
+    scroller(q).scrollTop = 0;
+    q.rerender(<Dock promptKey="p2" marked />);
+    frame();
+    expect(q.queryByTestId("more")).toBeNull();
   });
 
   describe("the cue", () => {

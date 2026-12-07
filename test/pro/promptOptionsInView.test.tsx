@@ -26,6 +26,13 @@ import { FakeWebSocket, installFakeWebSocket, installPolyfills } from "@/scripts
 
 const ROOM = "HOST";
 
+/** The page's reduced-motion flag (framer's hook), switchable per test. */
+let mockReducedMotion = false;
+jest.mock("framer-motion", () => ({
+  ...jest.requireActual("framer-motion"),
+  useReducedMotion: () => mockReducedMotion,
+}));
+
 /** A real recorded seat view; the viewer is p1 (hand: strike#1, guard#1), the opponent p2. */
 const RECORDED: PlayerView = JSON.parse(
   readFileSync(
@@ -138,7 +145,7 @@ const dockScroll = () => screen.getByTestId("pro-dock-scroll");
  * jsdom has no layout: give the dock's scroll area a 300px view over 1000px of
  * content and put the option rows at `optsTop..optsTop+200` of that content.
  */
-function fakeDockGeometry(optsTop: number) {
+function fakeDockGeometry(optsTop: number, optsH = 200) {
   const isDock = (el: Element) => el.getAttribute("data-testid") === "pro-dock-scroll";
   const ch = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight")!;
   const sh = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight")!;
@@ -154,7 +161,7 @@ function fakeDockGeometry(optsTop: number) {
     if (this.hasAttribute(PROMPT_OPTIONS_ATTR)) {
       const s = this.closest('[data-testid="pro-dock-scroll"]') as HTMLElement | null;
       const st = s?.scrollTop ?? 0;
-      return { top: optsTop - st, bottom: optsTop + 200 - st } as DOMRect;
+      return { top: optsTop - st, bottom: optsTop + optsH - st } as DOMRect;
     }
     return rect.call(this);
   });
@@ -181,6 +188,7 @@ beforeEach(() => {
   FakeWebSocket.reset();
   SENT = [];
   frames = [];
+  mockReducedMotion = false;
   window.sessionStorage.setItem(`unbrewed-pro-token-${ROOM}`, "options-in-view-test-token");
 });
 
@@ -255,5 +263,48 @@ describe("the dock's scroll area is the one the hook drives (#1744)", () => {
     expect(dockScroll().scrollTop).toBe(0);
     fireEvent.click(screen.getByRole("button", { name: "no bonus" }), { detail: 1 });
     expect(answers()).toEqual(["prompt-opts:0"]);
+  });
+
+  it("can take focus, for the keyboard cue's handover", async () => {
+    await mount();
+    await state(optionPrompt());
+    expect(dockScroll()).toHaveAttribute("tabindex", "-1");
+    act(() => dockScroll().focus());
+    expect(document.activeElement).toBe(dockScroll());
+  });
+
+  /** Open a prompt whose 400px of options cannot fit the 300px view, then use the cue after the latch. */
+  const useCue = async () => {
+    const scrollTo = jest.fn();
+    (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo = scrollTo;
+    await mount();
+    fakeDockGeometry(600, 400);
+    await state(optionPrompt());
+    flushFrames();
+    expect(dockScroll().scrollTop).toBe(592); // starts at the options
+    const t = performance.now();
+    jest.spyOn(performance, "now").mockReturnValue(t + 1000);
+    fireEvent.click(screen.getByTestId("pro-prompt-more-options"), { detail: 1 });
+    return scrollTo;
+  };
+
+  it("scrolls the cue smoothly", async () => {
+    try {
+      const scrollTo = await useCue();
+      expect(scrollTo).toHaveBeenCalledWith({ top: 700, behavior: "smooth" });
+    } finally {
+      delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
+    }
+  });
+
+  it("scrolls the cue instantly under the page's reduced-motion flag", async () => {
+    mockReducedMotion = true;
+    try {
+      const scrollTo = await useCue();
+      expect(scrollTo).not.toHaveBeenCalled();
+      expect(dockScroll().scrollTop).toBe(700);
+    } finally {
+      delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
+    }
   });
 });

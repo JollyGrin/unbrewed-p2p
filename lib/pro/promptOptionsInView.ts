@@ -15,7 +15,7 @@
  *   cue that scrolls to them. The cue is a strip of its own UNDER the scroll area,
  *   never over it, so it can never cover an option or hand a click to one;
  * - for `latchMs` (the dock's TAP_LATCH_MS) after any scroll this code makes, a
- *   click on an option is swallowed: the option got under the pointer by our
+ *   click on an option is swallowed, judged by the click's own timeStamp: the option got under the pointer by our
  *   scroll, not by the player's aim (a double click on "Defend with …" used to
  *   answer the prompt the first click opened). Nothing is swallowed when nothing
  *   was scrolled, and keyboard activation (detail 0) is never swallowed.
@@ -106,10 +106,28 @@ export const measureOptions = (scroller: HTMLElement): OptionsGeometry | null =>
 export const swallowsOptionClick = (c: { now: number; latchUntil: number; detail: number; onOption: boolean }): boolean =>
   c.onOption && c.detail > 0 && c.now < c.latchUntil;
 
-/** A smooth scroll this code started that is still running; it stops extending the latch after this long. */
-const INFLIGHT_MAX_MS = 2000;
+/** The latch's end as seen at `t`: a smooth scroll of ours still in flight keeps it open, up to its cap. */
+export const latchEnd = (latchUntil: number, inflightSince: number | null, t: number): number =>
+  inflightSince != null && t - inflightSince < INFLIGHT_MAX_MS ? Math.max(latchUntil, t + 1) : latchUntil;
+
+/**
+ * The cue's smooth scroll counts as still moving (latch open) until it reaches its
+ * target, `scrollend` fires, the player's own scroll input interrupts it, or this
+ * long after it started, whichever comes first. A smooth scroll runs on the
+ * compositor, so on a janky main thread no scroll event may arrive while it moves.
+ */
+export const INFLIGHT_MAX_MS = 1000;
 
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+
+/**
+ * When the player acted: the event's own timeStamp (same origin as
+ * performance.now), not the moment it is dispatched, which a long task can delay
+ * past the latch. A timeStamp on another clock (an epoch value, as jsdom and old
+ * engines give) falls back to now.
+ */
+export const eventTime = (timeStamp: number | undefined, at: number = now()): number =>
+  typeof timeStamp === "number" && timeStamp > 0 && timeStamp <= at + 1000 ? timeStamp : at;
 
 export type PromptOptionsInViewOptions = {
   /** How long after our own scroll a click on an option is swallowed (TAP_LATCH_MS). */
@@ -135,6 +153,7 @@ export const usePromptOptionsInView = (promptKey: string | null, { latchMs, redu
   const seen = useRef<{ el: HTMLElement | null; key: string | null }>({ el: null, key: null });
   const pending = useRef<number | null>(null);
   const latchUntil = useRef(0);
+  /** The cue's smooth scroll while it may still be moving (instant scrolls never are). */
   const inflight = useRef<{ top: number; startedAt: number } | null>(null);
   const refocus = useRef(false);
 
@@ -149,9 +168,13 @@ export const usePromptOptionsInView = (promptKey: string | null, { latchMs, redu
       if (!scroller) return;
       const t = now();
       latchUntil.current = t + latchMs;
-      inflight.current = { top, startedAt: t };
-      if (smooth && typeof scroller.scrollTo === "function") scroller.scrollTo({ top, behavior: "smooth" });
-      else scroller.scrollTop = top;
+      if (smooth && typeof scroller.scrollTo === "function") {
+        inflight.current = { top, startedAt: t };
+        scroller.scrollTo({ top, behavior: "smooth" });
+      } else {
+        inflight.current = null;
+        scroller.scrollTop = top;
+      }
     },
     [scroller, latchMs],
   );
@@ -165,6 +188,9 @@ export const usePromptOptionsInView = (promptKey: string | null, { latchMs, redu
     if (seen.current.el !== scroller || seen.current.key !== promptKey) {
       // First sight of this prompt (or of no prompt) in this scroll element.
       seen.current = { el: scroller, key: promptKey };
+      // The previous prompt's held cue goes with it. The latch itself is kept on
+      // purpose: a shorter next prompt clamps scrollTop and moves content too.
+      setHeld(false);
       if (pending.current != null) cancelAnimationFrame(pending.current);
       pending.current = null;
       if (promptKey && measureOptions(scroller)) {
@@ -203,18 +229,35 @@ export const usePromptOptionsInView = (promptKey: string | null, { latchMs, redu
       const f = inflight.current;
       if (f) {
         const t = now();
-        // Our own (smooth) scroll is still moving content: the latch runs from its end.
-        latchUntil.current = t + latchMs;
-        if (Math.abs(scroller.scrollTop - f.top) <= 1 || t - f.startedAt > INFLIGHT_MAX_MS) inflight.current = null;
+        if (t - f.startedAt > INFLIGHT_MAX_MS) inflight.current = null;
+        else {
+          // Our own smooth scroll is still moving content: the latch runs from its end.
+          latchUntil.current = t + latchMs;
+          if (Math.abs(scroller.scrollTop - f.top) <= 1) inflight.current = null;
+        }
       }
       refresh();
     };
+    const onScrollEnd = () => {
+      if (!inflight.current) return;
+      inflight.current = null;
+      latchUntil.current = now() + latchMs;
+    };
+    // The player's own scroll input stops our smooth scroll short of its target:
+    // from then on every scroll is theirs and must not extend the latch.
+    const onPlayerScroll = () => {
+      inflight.current = null;
+    };
     scroller.addEventListener("scroll", onScroll, { passive: true });
+    scroller.addEventListener("scrollend", onScrollEnd);
+    for (const type of ["wheel", "touchstart", "keydown"]) scroller.addEventListener(type, onPlayerScroll, { passive: true });
     window.addEventListener("resize", refresh);
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => refresh());
     ro?.observe(scroller);
     return () => {
       scroller.removeEventListener("scroll", onScroll);
+      scroller.removeEventListener("scrollend", onScrollEnd);
+      for (const type of ["wheel", "touchstart", "keydown"]) scroller.removeEventListener(type, onPlayerScroll);
       window.removeEventListener("resize", refresh);
       ro?.disconnect();
     };
@@ -224,12 +267,12 @@ export const usePromptOptionsInView = (promptKey: string | null, { latchMs, redu
   useEffect(() => {
     if (!held) return;
     let timer: ReturnType<typeof setTimeout>;
+    const left = () => latchEnd(latchUntil.current, inflight.current?.startedAt ?? null, now()) - now();
     const check = () => {
-      const left = latchUntil.current - now();
-      if (left > 0) timer = setTimeout(check, left + 1);
+      if (left() > 0) timer = setTimeout(check, left() + 1);
       else setHeld(false);
     };
-    timer = setTimeout(check, Math.max(latchUntil.current - now(), 0) + 1);
+    timer = setTimeout(check, Math.max(left(), 0) + 1);
     return () => clearTimeout(timer);
   }, [held]);
 
@@ -246,7 +289,9 @@ export const usePromptOptionsInView = (promptKey: string | null, { latchMs, redu
 
   const onActivate = useCallback(
     (e: ReactMouseEvent) => {
-      if (!scroller || now() < latchUntil.current) return; // inert while held
+      const t = eventTime(e.timeStamp);
+      // inert while held
+      if (!scroller || t < latchEnd(latchUntil.current, inflight.current?.startedAt ?? null, t)) return;
       const g = measureOptions(scroller);
       if (!g) return;
       refocus.current = e.detail === 0;
@@ -259,7 +304,9 @@ export const usePromptOptionsInView = (promptKey: string | null, { latchMs, redu
   const onClickCapture = useCallback((e: ReactMouseEvent) => {
     const target = e.target as Element | null;
     const onOption = !!target?.closest?.(`[${PROMPT_OPTIONS_ATTR}]`);
-    if (swallowsOptionClick({ now: now(), latchUntil: latchUntil.current, detail: e.detail, onOption })) {
+    const t = eventTime(e.timeStamp);
+    const until = latchEnd(latchUntil.current, inflight.current?.startedAt ?? null, t);
+    if (swallowsOptionClick({ now: t, latchUntil: until, detail: e.detail, onOption })) {
       e.stopPropagation();
       e.preventDefault();
     }
