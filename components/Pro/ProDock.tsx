@@ -12,7 +12,7 @@
  */
 import { Fragment, ReactNode, RefObject, useEffect, useRef, useState } from "react";
 import { Box, Button, Flex, Kbd, Tag, Text, Tooltip } from "@chakra-ui/react";
-import { animate, motion, useDragControls, useMotionValue } from "framer-motion";
+import { animate, motion, useDragControls, useMotionValue, useReducedMotion } from "framer-motion";
 import {
   TbArrowNarrowRight,
   TbCards,
@@ -41,6 +41,7 @@ import { TableHudDock } from "@/components/Pro/Table/Hud/TableHudDock";
 import { useDockLayout } from "@/lib/pro/useDockLayout";
 import { isNewCombat } from "@/lib/pro/combatInstance";
 import { promptKeyOf } from "@/lib/pro/promptKey";
+import { usePromptOptionsInView } from "@/lib/pro/promptOptionsInView";
 import type { RematchNegotiation } from "@/components/Pro/RematchOfferPanel";
 import { ProPostGame, ProPostGameContext, PANEL_SURFACE } from "@/components/Pro/ProPostGame";
 
@@ -613,6 +614,13 @@ export const ProDock = ({
   // follows it are both `p0` (issue #1717).
   const promptKey = view.prompt ? promptKeyOf(view.prompt) : "prompt";
   const [expandedPrompt, setExpandedPrompt] = useState<string | null>(null);
+  // Issue #1744: the body scrolls a new prompt's options into view once, a strip
+  // under it says when options are below its fold, and a click that our own scroll
+  // put on an option within the tap latch is swallowed.
+  const promptOptions = usePromptOptionsInView(view.prompt ? promptKey : null, {
+    latchMs: TAP_LATCH_MS,
+    reducedMotion: !!useReducedMotion(),
+  });
   // The two shells whose sheet comes and goes (the rail and the desktop dock
   // are always open) share its rules for when it shows.
   const sheetShell = mobile === "portrait" || mobile === "hud";
@@ -1001,8 +1009,15 @@ export const ProDock = ({
     />
   );
 
-  const body = (
+  const bodyScroll = (
     <Flex
+      ref={promptOptions.scrollRef}
+      data-testid="pro-dock-scroll"
+      onClickCapture={promptOptions.onClickCapture}
+      // Focus lands here when the keyboard-activated cue goes away (#1744).
+      tabIndex={-1}
+      _focus={{ outline: "none" }}
+      minH={0}
       direction="column"
       gap="0.6rem"
       px="0.6rem"
@@ -1267,6 +1282,39 @@ export const ProDock = ({
         <Button size="sm" mt="0.4rem" colorScheme="red" variant="outline" onClick={onForfeit}>
           Forfeit
         </Button>
+      )}
+    </Flex>
+  );
+
+  // Issue #1744: the scroll area plus, while options are below its fold, a strip of
+  // its own UNDER it (never over it: it can never cover an option or pass a click
+  // to one). Always wrapped, so the scroll element never remounts as the strip
+  // comes and goes.
+  const body = (
+    <Flex direction="column" minH={0}>
+      {bodyScroll}
+      {promptOptions.cue.shown && (
+        <Flex
+          data-testid="pro-prompt-more-options-strip"
+          flexShrink={0}
+          justify="center"
+          py="0.3rem"
+          borderTop="1px solid rgba(231, 204, 152, 0.25)"
+          boxShadow="0 -10px 14px -10px rgba(12, 4, 16, 0.85)"
+        >
+          <Button
+            data-testid="pro-prompt-more-options"
+            size="xs"
+            borderRadius="999px"
+            bg="brand.accent"
+            color="brand.surfaceDim"
+            _hover={{ filter: "brightness(1.1)" }}
+            rightIcon={<TbChevronDown />}
+            onClick={promptOptions.cue.onActivate}
+          >
+            More options
+          </Button>
+        </Flex>
       )}
     </Flex>
   );

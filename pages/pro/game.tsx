@@ -22,6 +22,7 @@ import { MOVE_STEP_SECONDS, MoveHint, PendingMove, ProBoard, ProBoardProps } fro
 import { useLazyTableBoard } from "@/lib/pro/useLazyTableBoard";
 import { useBoardView } from "@/lib/pro/useBoardView";
 import { boardViewLockedHint, resolveBoardView } from "@/lib/pro/boardView";
+import { promptOptionsMark } from "@/lib/pro/promptOptionsInView";
 import { ProErrorBoundary } from "@/components/Pro/ProErrorBoundary";
 import { assignableSeats, BotSlotPlan, SlotOccupant } from "@/components/Pro/CreateSeats";
 import { availableBotTiers, botTierChoices, BotTierChoice, coerceBotTier, tierTooltip } from "@/lib/pro/botTiers";
@@ -500,6 +501,9 @@ const PromptPanel = ({
   waitingText?: string | null;
 }) => {
   const picking = !!multiPick && prompt.player === you;
+  // Issue #1744: the option lists the dock keeps in view (lib/pro/promptOptionsInView).
+  // Not for a board-target prompt: its answer is on the board, and it stays as before.
+  const optionsMark = promptOptionsMark(!boardHint);
   const primaryLine = picking ? multiPickHeading : (budgetLine ?? headline ?? secretMarkPromptDescription(prompt.description));
   return (
   <Box bg="brand.surface" border="2px solid" borderColor="brand.accent" borderRadius="0.5rem" p="1rem">
@@ -555,7 +559,7 @@ const PromptPanel = ({
         )}
         {multiPick}
         {!multiPick && cardOptions.length > 0 && (
-          <Flex gap="0.5rem" flexWrap="wrap" mb="0.5rem">
+          <Flex gap="0.5rem" flexWrap="wrap" mb="0.5rem" {...optionsMark}>
             {cardOptions.map((c) => (
               <Flex key={c.id} as="button" direction="column" alignItems="center" gap="0.25rem"
                 w="5rem"
@@ -582,7 +586,7 @@ const PromptPanel = ({
           </Flex>
         )}
         {!multiPick && (
-          <Flex gap="0.5rem" flexWrap="wrap">
+          <Flex gap="0.5rem" flexWrap="wrap" {...(buttonOptions.length > 0 ? optionsMark : {})}>
             {buttonOptions.map((o) => (
               <Button
                 key={o.id}
