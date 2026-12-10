@@ -56,6 +56,17 @@ const WIRE = JSON.stringify({
       initials: "S",
       counter: { value: 3, min: 0 },
     },
+    // two-sided by back image (#1749), showing its back
+    {
+      id: "newbie#5",
+      x: 400,
+      y: 300,
+      size: 72,
+      h: 72,
+      imageUrl: "https://example.test/front.png",
+      altImageUrl: "https://example.test/back.png",
+      flipped: true,
+    },
   ],
 });
 
@@ -86,7 +97,7 @@ const mount = (hook: typeof useCanvas, self: string) => {
 describe("new-field tokens on the pre-#1003 renderer (old bundle)", () => {
   it("draws the image as before: square, no label, first face", () => {
     const { toks } = mount(useCanvasPre1003, "oldie");
-    expect(toks).toHaveLength(4);
+    expect(toks).toHaveLength(5);
     const piece = toks[0] as SVGGElement;
     expect(piece.getAttribute("transform")).toBe("translate(300, 200)");
     const html = piece.innerHTML;
@@ -101,6 +112,20 @@ describe("new-field tokens on the pre-#1003 renderer (old bundle)", () => {
     const { toks } = mount(useCanvasPre1003, "oldie");
     const html = (toks[1] as SVGGElement).innerHTML;
     expect(html).toContain('<circle cx="50" cy="50" r="48"');
+  });
+
+  it("draws a back-image token's front, flipped or not (#1749)", () => {
+    const { toks } = mount(useCanvasPre1003, "oldie");
+    const html = (toks[4] as SVGGElement).innerHTML;
+    expect(html).toContain('href="https://example.test/front.png"');
+    expect(html).not.toContain("back.png");
+  });
+
+  it("the current renderer draws that token's back (#1749)", () => {
+    const { toks } = mount(useCanvas, "oldie");
+    const html = (toks[4] as SVGGElement).innerHTML;
+    expect(html).toContain('href="https://example.test/back.png"');
+    expect(html).not.toContain("front.png");
   });
 
   it("the current renderer draws the same blob round, labelled and flipped", () => {

@@ -1,6 +1,6 @@
 import * as d3 from "d3";
 import { MutableRefObject, RefObject, useEffect, useRef, useState } from "react";
-import { OwnedToken } from "../Positions/position.type";
+import { OwnedToken, shownImage } from "../Positions/position.type";
 import { IconSvg, tokenMarkup, tokenSize } from "./Tokens/tokenMarkup";
 import { publishBoardTransform, setBoardSvg } from "./boardTransform";
 import { setBoardViewControls } from "./boardView";
@@ -136,11 +136,14 @@ export const useCanvas = ({
     const markup = (d: OwnedToken): string => {
       // a token turning over shows its old face until it is edge-on
       const face = motion.faceOverride(d.id);
-      const inner = tokenMarkup(face ? { ...d, ...face } : d, {
+      const drawn = face ? { ...d, ...face } : d;
+      // broken is per face: a dead back image leaves the front drawing
+      const { url } = shownImage(drawn);
+      const inner = tokenMarkup(drawn, {
         own: isOwn(d),
         selected: d.id === selectedId,
         iconSvg,
-        brokenImage: !!d.imageUrl && brokenImages.has(d.imageUrl),
+        brokenImage: !!url && brokenImages.has(url),
       });
       if (!rotated) return inner;
       // On a turned board each token turns back about its own centre, so
@@ -248,9 +251,11 @@ export const useCanvas = ({
       sel
         .filter((d) => !d.card && Boolean(d.imageUrl))
         .each(function (d) {
+          // the url just drawn — the old face while a token is turning over
+          const { url } = shownImage({ ...d, ...motion.faceOverride(d.id) });
           d3.select(this)
             .selectAll("image")
-            .on("error", () => markBroken(d.imageUrl!));
+            .on("error", () => markBroken(url!));
         });
 
       // Locked overlays and other players' tokens are inert to the pointer so

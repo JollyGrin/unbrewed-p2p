@@ -54,6 +54,12 @@ export type BoardToken = {
    * old client keeps drawing the first face rather than a broken one. */
   flipped?: boolean;
   /**
+   * Back face of an `imageUrl` token: its own image url (#1749). Set =
+   * flippable; `flipped` shows it in the front's box. `imageUrl` stays the
+   * front, so an old client keeps drawing that.
+   */
+  altImageUrl?: string;
+  /**
    * Fighter medallion (the hero and sidekick pieces a fresh table starts
    * with): a hex colour for the rim, usually the deck's border colour. Set =
    * the token is drawn round with that rim, and its `counter` as a heart
@@ -111,17 +117,42 @@ export const TOKEN_LABEL_MAX = 24;
 export const clampLabel = (label: string): string =>
   label.slice(0, TOKEN_LABEL_MAX);
 
-/** A sheet token with a second face can flip. */
-export const canFlip = (t: Pick<BoardToken, "sheet" | "altIndex">): boolean =>
+type FaceFields = Pick<
+  BoardToken,
+  "imageUrl" | "sheet" | "altIndex" | "altImageUrl" | "flipped"
+>;
+
+/** A sheet token whose second face is another cell of the same sheet. */
+export const hasSheetBack = (t: Pick<BoardToken, "sheet" | "altIndex">) =>
   Boolean(t.sheet) && typeof t.altIndex === "number";
+
+const hasImageBack = (t: Pick<BoardToken, "imageUrl" | "altImageUrl">) =>
+  Boolean(t.imageUrl) &&
+  typeof t.altImageUrl === "string" &&
+  t.altImageUrl !== "";
+
+/** A token with a second face — a sheet cell or a back image — can flip. */
+export const canFlip = (t: Omit<FaceFields, "flipped">): boolean =>
+  hasSheetBack(t) || hasImageBack(t);
 
 /** The sheet cell a token shows right now — its second face when flipped. */
 export const shownSheet = (
   t: Pick<BoardToken, "sheet" | "altIndex" | "flipped">,
 ): SheetCrop | undefined =>
-  t.sheet && t.flipped && canFlip(t)
+  t.sheet && t.flipped && hasSheetBack(t)
     ? { ...t.sheet, index: t.altIndex as number }
     : t.sheet;
+
+/**
+ * The image a token shows right now: url plus the sheet crop that goes with
+ * it. A back image is a whole picture, so it drops the front's crop.
+ */
+export const shownImage = (
+  t: FaceFields,
+): { url: string | undefined; sheet: SheetCrop | undefined } =>
+  t.flipped && !hasSheetBack(t) && hasImageBack(t)
+    ? { url: t.altImageUrl, sheet: undefined }
+    : { url: t.imageUrl, sheet: shownSheet(t) };
 
 /**
  * Which cell of a sprite sheet an image token shows. Mirrors the geometry

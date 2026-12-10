@@ -268,3 +268,45 @@ describe("tokenMarkup — fighter medallion (rim, initials, heart plate)", () =>
     expect(svg).not.toContain('class="monogram"');
   });
 });
+
+describe("tokenMarkup — back image (#1749)", () => {
+  const BACK = "https://example.test/back.png";
+  const TWO: Partial<OwnedToken> = {
+    imageUrl: URL,
+    altImageUrl: BACK,
+    size: 80,
+    h: 80,
+  };
+
+  it("draws the front until flipped, then the back", () => {
+    expect(draw(TWO)).toContain(`href="${URL}"`);
+    expect(draw(TWO)).not.toContain(BACK);
+    const flipped = draw({ ...TWO, flipped: true });
+    expect(flipped).toContain(`href="${BACK}"`);
+    expect(flipped).not.toContain(URL);
+  });
+
+  it("keeps the box, round clip, label, rim and counter on the back", () => {
+    const look: Partial<OwnedToken> = {
+      ...TWO,
+      clip: "circle",
+      label: "Dial",
+      rim: "#5fb94e",
+      counter: { value: 2 },
+      counterDisplay: 2,
+    };
+    const front = draw(look);
+    expect(draw({ ...look, flipped: true })).toBe(
+      front.replace(URL, BACK),
+    );
+  });
+
+  it("draws a whole back image for a token whose front is a sheet cell", () => {
+    const svg = draw({
+      ...TWO,
+      sheet: { cols: 2, rows: 1, index: 1 },
+      flipped: true,
+    });
+    expect(svg).toContain(`href="${BACK}" width="80" height="80"`);
+  });
+});

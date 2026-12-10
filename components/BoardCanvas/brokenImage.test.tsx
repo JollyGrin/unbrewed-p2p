@@ -67,3 +67,24 @@ describe("useCanvas — image that fails to load", () => {
     expect(tok().querySelector("image")?.getAttribute("href")).toBe(FRESH);
   });
 });
+
+describe("useCanvas — back image that fails to load (#1749)", () => {
+  it("shows the placeholder on that face only", () => {
+    const FRONT = "https://example.test/front.png";
+    const BACK = "https://example.test/dead-back.png";
+    const two = (flipped: boolean) =>
+      [{ ...token(FRONT), altImageUrl: BACK, flipped }] as OwnedToken[];
+    const { hook, tok } = mount();
+    const href = () => tok().querySelector("image")?.getAttribute("href");
+
+    hook.rerender({ tokens: two(true) });
+    expect(href()).toBe(BACK);
+    act(() => {
+      tok().querySelector("image")!.dispatchEvent(new Event("error"));
+    });
+    expect(tok().innerHTML).toContain("Image unavailable");
+
+    hook.rerender({ tokens: two(false) });
+    expect(href()).toBe(FRONT);
+  });
+});

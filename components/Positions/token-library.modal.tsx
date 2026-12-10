@@ -40,7 +40,8 @@ import {
   cardTokenHeight,
   TokenCounter,
   clampLabel,
-  shownSheet,
+  hasSheetBack,
+  shownImage,
 } from "./position.type";
 import { clampToCounter } from "./tokenCounter";
 import { HeroTokenSource, heroToken } from "./heroToken";
@@ -124,6 +125,7 @@ export const TokenLibraryModal: FC<{
   const [asCutout, setAsCutout] = useState(false);
 
   const [imageUrl, setImageUrl] = useState("");
+  const [backUrl, setBackUrl] = useState("");
   const [asOverlay, setAsOverlay] = useState(false);
 
   const results = useMemo(
@@ -149,17 +151,25 @@ export const TokenLibraryModal: FC<{
   const addImage = () => {
     const url = imageUrl.trim();
     if (!url) return;
+    // overlays have no flip control, so they never take a back
+    const back = asOverlay ? "" : backUrl.trim();
 
     const finish = (w: number, h: number) => {
       onAdd(
         asOverlay
           ? { imageUrl: url, overlay: true, size: w, h }
-          : { imageUrl: url, size: DEFAULT_TOKEN_SIZE, h: DEFAULT_TOKEN_SIZE },
+          : {
+              imageUrl: url,
+              size: DEFAULT_TOKEN_SIZE,
+              h: DEFAULT_TOKEN_SIZE,
+              ...(back ? { altImageUrl: back } : {}),
+            },
       );
       toast.success(
         asOverlay ? "Overlay added — lock it once placed" : "Image piece added",
       );
       setImageUrl("");
+      setBackUrl("");
     };
 
     if (!asOverlay) {
@@ -353,6 +363,20 @@ export const TokenLibraryModal: FC<{
               Add
             </Button>
           </HStack>
+          {!asOverlay && (
+            <HStack mt="0.4rem">
+              {backUrl && (
+                <Image src={backUrl} alt="back preview" maxH="3rem" />
+              )}
+              <Input
+                aria-label="Back image URL"
+                placeholder="Back image URL (optional) — makes the piece flippable"
+                value={backUrl}
+                onChange={(e) => setBackUrl(e.target.value)}
+                bg="rgba(255,255,255,0.5)"
+              />
+            </HStack>
+          )}
           <Checkbox
             mt="0.5rem"
             isChecked={asOverlay}
@@ -380,6 +404,8 @@ const TokenRow: FC<{
   onDelete: () => void;
 }> = ({ token, color, icons, linkedHp, offBoard, onPatch, onDelete }) => {
   const isImage = Boolean(token.imageUrl);
+  // the face the board shows right now
+  const face = shownImage(token);
   const isRound = isImage && token.clip === "circle";
   const Icon = token.icon ? icons?.[token.icon] : undefined;
   const size = token.size ?? DEFAULT_TOKEN_SIZE;
@@ -414,7 +440,7 @@ const TokenRow: FC<{
       gap="0.6rem"
     >
       {isImage ? (
-        token.sheet ? (
+        face.sheet ? (
           // Sheet-cropped pieces (hero/rule cards from a TTS import) would
           // preview as the whole ~70-face sprite sheet through <Image>.
           <Box
@@ -424,7 +450,7 @@ const TokenRow: FC<{
           >
             {token.h && Math.abs(token.h - cardTokenHeight(size)) <= 1 ? (
               <ImageFace
-                image={{ url: token.imageUrl!, ...shownSheet(token)! }}
+                image={{ url: face.url!, ...face.sheet }}
                 title={label}
               />
             ) : (
@@ -437,10 +463,10 @@ const TokenRow: FC<{
                 sx={{ svg: { width: "100%", height: "100%" } }}
                 dangerouslySetInnerHTML={{
                   __html: TokenMarkup.sheetCell({
-                    url: token.imageUrl!,
+                    url: face.url!,
                     w: size,
                     h: token.h ?? size,
-                    ...shownSheet(token)!,
+                    ...face.sheet,
                   }),
                 }}
               />
@@ -448,7 +474,7 @@ const TokenRow: FC<{
           </Box>
         ) : (
           <Image
-            src={token.imageUrl}
+            src={face.url}
             alt={label}
             boxSize="2.2rem"
             objectFit={isRound ? "cover" : "contain"}
@@ -572,6 +598,37 @@ const TokenRow: FC<{
             Round
           </Button>
         </Tooltip>
+      </HStack>
+    )}
+    {isImage && !token.overlay && !hasSheetBack(token) && (
+      <HStack mt="0.35rem" gap="0.5rem">
+        <Text fontSize="0.7rem" fontWeight={700} opacity={0.65} flexShrink={0}>
+          BACK IMAGE
+        </Text>
+        <Input
+          size="xs"
+          aria-label={`Back image URL for ${label}`}
+          placeholder="url — adds a Flip button"
+          value={token.altImageUrl ?? ""}
+          onChange={(e) => {
+            const next = e.target.value.trim();
+            // removing the back also turns the piece to its front
+            onPatch(
+              next
+                ? { altImageUrl: next }
+                : { altImageUrl: undefined, flipped: undefined },
+            );
+          }}
+          bg="rgba(255,255,255,0.5)"
+        />
+        {token.altImageUrl && (
+          <Image
+            src={token.altImageUrl}
+            alt={`Back of ${label}`}
+            boxSize="1.6rem"
+            objectFit="contain"
+          />
+        )}
       </HStack>
     )}
     {!token.overlay && (
