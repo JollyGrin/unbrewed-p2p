@@ -481,11 +481,14 @@ export const deckToPlayerPack = (
       });
       return;
     }
-    // two-sided (`altIndex`): table.place cycles `states` with X
-    const back =
-      f && token.sheet && typeof token.altIndex === "number"
+    // two-sided (`altIndex` or a back image): table.place cycles `states` with X
+    const back = !f
+      ? null
+      : token.sheet && typeof token.altIndex === "number"
         ? sheetRef(token.imageUrl!, { ...token.sheet, index: token.altIndex })
-        : null;
+        : token.altImageUrl
+          ? absoluteUrl(token.altImageUrl)
+          : null;
     // card tokens never ride in savedTokens; an icon-only disc keeps the tint
     pieces.push({
       role: "token",
