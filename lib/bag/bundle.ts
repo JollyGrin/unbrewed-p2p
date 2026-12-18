@@ -37,7 +37,7 @@ export const normalizeBundle = (parsed: unknown): BulkBundle | undefined => {
   const candidates: unknown[] = Array.isArray(obj.decks) ? obj.decks.filter(looksLikeDeck) : [];
   const decks = candidates.filter(isPlayableDeck);
   const maps = Array.isArray(obj.maps)
-    ? obj.maps.filter((m: { imgUrl?: unknown }): m is MapData => typeof m?.imgUrl === "string")
+    ? obj.maps.filter((m: { imgUrl?: unknown }) => typeof m?.imgUrl === "string") as MapData[]
     : [];
   if (!candidates.length && !maps.length) return undefined;
   return { decks, maps, invalidDecks: candidates.length - decks.length };

@@ -1154,7 +1154,7 @@ export const useRegionPanels = ({
         // string) collides in the merged prop type with framer-motion's
         // Transition object — the `any` sidesteps that, the runtime value
         // is a real framer-motion Transition.
-        transition={{ duration, ease: "easeInOut", times } as unknown as React.ComponentProps<typeof MotionFlex>["transition"]}
+        transition={{ duration, ease: "easeInOut", times } as any}
         // One settle per move: the HEAD owns it, so a two-space body's tail tween
         // (issue #658) can't clear the pending move out from under the head.
         onAnimationComplete={anim && segment === "head" ? () => onPendingMoveSettled?.() : undefined}

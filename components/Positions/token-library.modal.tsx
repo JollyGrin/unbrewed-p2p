@@ -22,6 +22,7 @@ import {
 } from "@chakra-ui/react";
 import { DeleteIcon, LockIcon, UnlockIcon } from "@chakra-ui/icons";
 import { FC, ReactNode, useMemo, useState } from "react";
+//@ts-ignore
 import { CirclePicker } from "react-color";
 import { ImageFace } from "@/components/CardFactory/Card";
 import { TokenMarkup } from "@/components/BoardCanvas/Tokens";
