@@ -9,7 +9,13 @@ export interface WebsocketMessage {
   msgtype: string;
   // The content depends on the msgtype.
   content?: GameState | PositionState;
-  error: string;
+  error?: string;
+}
+
+/** The outbound send shape: a playerstate/playerposition write-your-own-blob. */
+export interface SendEnvelope {
+  msgtype: "playerstate" | "playerposition";
+  content: unknown;
 }
 
 export interface GameState {

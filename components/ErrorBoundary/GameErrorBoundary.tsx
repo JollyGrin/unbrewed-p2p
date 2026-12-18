@@ -59,13 +59,11 @@ export class GameErrorBoundary extends Component<GameErrorBoundaryProps, GameErr
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     if (this.willAutoRecover(error)) {
-      // eslint-disable-next-line no-console
       console.warn(`[${this.props.boundary}] DOM was changed outside React, remounting:`, error);
       reportClientError(this.props.boundary, error, { autoRecovered: true });
       this.setState({ error: null, autoRecovered: true });
       return;
     }
-    // eslint-disable-next-line no-console
     console.error(`[${this.props.boundary}] render crashed:`, error, info.componentStack);
     reportClientError(this.props.boundary, error);
   }

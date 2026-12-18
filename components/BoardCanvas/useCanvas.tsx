@@ -22,7 +22,7 @@ const ROTATE_180 = ` rotate(180 ${MAP_W / 2} ${MAP_H / 2})`;
 type CanvasProps = {
   canvasRef: RefObject<SVGSVGElement>;
   gRef: MutableRefObject<SVGGElement | null>;
-  parentRef?: RefObject<any>;
+  parentRef?: RefObject<HTMLElement | null> | MutableRefObject<HTMLElement | null | undefined>;
   tokens: OwnedToken[];
   self?: string;
   size: { width: number; height: number };

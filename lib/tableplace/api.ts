@@ -97,7 +97,7 @@ const post = async <T>(
     controller.abort();
   }, REQUEST_TIMEOUT_MS);
   let res: Response;
-  let json: any = null;
+  let json: { error?: unknown; message?: unknown; details?: unknown } | null = null;
   try {
     res = await fetchImpl(`${TABLEPLACE_API}${path}`, {
       method: "POST",

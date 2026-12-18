@@ -29,7 +29,7 @@ export const parseLabsTtsMap = (save: unknown): LabsTtsMap | undefined => {
     if (!Array.isArray(objects)) return undefined;
     for (const o of objects) {
       if (!o || typeof o !== "object") continue;
-      const obj = o as Record<string, any>;
+      const obj = o as Record<string, unknown>;
       const counts = /^(\d+) spaces?, (\d+) paths?\.$/.exec(
         typeof obj.Description === "string" ? obj.Description.trim() : "",
       );

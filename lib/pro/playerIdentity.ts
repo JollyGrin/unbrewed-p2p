@@ -37,11 +37,9 @@ export const MAX_BADGE_ID = 32;
 
 // C0 controls + DEL + C1 controls, matching the engine's set exactly (\n, \r
 // and \t included — none of them belong in a one-line label).
-// eslint-disable-next-line no-control-regex
 const CONTROL_CHARS_GLOBAL = /[\u0000-\u001F\u007F-\u009F]/g;
 // A /g regex carries `lastIndex` across .test() calls, so the predicate copy
 // must NOT be global (same two-copy note as the engine's).
-// eslint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F]/;
 
 /**

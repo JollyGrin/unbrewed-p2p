@@ -9,7 +9,7 @@ export const DeckSlot = ({
 }: {
   abbrev: string;
   id: string;
-  setSelectedDeck: any;
+  setSelectedDeck: (id: string) => void;
   star: string;
   isSelected: boolean;
 }) => {

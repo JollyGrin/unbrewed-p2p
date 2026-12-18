@@ -242,7 +242,6 @@ const ItemRow = ({
 
   const leaveAdvanced = () => {
     if (effects !== null) { setAdvanced(false); return; } // already builder-shaped: keep it
-    // eslint-disable-next-line no-alert
     if (!window.confirm(ADVANCED_DISCARD_WARNING)) return;
     setEffects([DEFAULT_SCHEME_EFFECT]);
     setAdvanced(false);
