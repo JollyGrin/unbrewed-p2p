@@ -89,8 +89,8 @@ export const cloudFailureMessage = (reason: CloudFailure): string => {
 /** HTTP status + body → typed reason. Unknown shapes fall through to offline. */
 const failureFrom = (status: number, body: unknown): CloudFailure => {
   const code =
-    body && typeof body === "object" && typeof (body as any).error === "string"
-      ? ((body as any).error as string)
+    body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string"
+      ? (body as { error: string }).error
       : "";
   if (status === 401) return "unauthorized";
   if (status === 404) return "not_found";
@@ -138,7 +138,7 @@ const request = async <T>(
 
 /** `{decks:[…]}` / `{maps:[…]}` → the array, dropping rows missing an id. */
 const readListBody = (kind: BagKind, body: unknown): CloudBagItem[] => {
-  const rows = (body as any)?.[kind];
+  const rows = (body as Record<string, unknown> | null | undefined)?.[kind];
   if (!Array.isArray(rows)) return [];
   return rows.filter(
     (row): row is CloudBagItem =>
@@ -218,7 +218,7 @@ export const readCloudItem = async (
   kind: BagKind,
   id: string,
 ): Promise<CloudResult<CloudBagPayload>> => {
-  const res = await request<any>(`/bag/${kind}/${id}`);
+  const res = await request<{ data?: unknown }>(`/bag/${kind}/${id}`);
   if (!res.ok) return res;
   return res.value && "data" in res.value
     ? { ok: true, value: res.value as CloudBagPayload }
@@ -233,7 +233,7 @@ export const fetchSharedItem = async (
   kind: BagKind,
   id: string,
 ): Promise<CloudResult<CloudBagPayload>> => {
-  const res = await request<any>(`/share/${kind}/${encodeURIComponent(id)}`, {
+  const res = await request<{ data?: unknown }>(`/share/${kind}/${encodeURIComponent(id)}`, {
     authed: false,
   });
   if (!res.ok) return res;

@@ -11,7 +11,7 @@ import { MapData } from "@/lib/hooks/useLocalStorage";
  */
 export type BulkBundle = { decks: DeckImportType[]; maps: MapData[]; invalidDecks?: number };
 
-const looksLikeDeck = (d: any): boolean => !!(d?.deck_data && d?.id);
+const looksLikeDeck = (d: { deck_data?: unknown; id?: unknown } | null | undefined): boolean => !!(d?.deck_data && d?.id);
 
 /**
  * Accept a full backup bundle ({decks, maps}), a bare array of decks,
@@ -29,7 +29,7 @@ export const normalizeBundle = (parsed: unknown): BulkBundle | undefined => {
       ? { decks, maps: [], invalidDecks: candidates.length - decks.length }
       : undefined;
   }
-  const obj = parsed as Record<string, any>;
+  const obj = parsed as Record<string, unknown>;
   if (looksLikeDeck(obj)) {
     // A single malformed deck is not offered as a deck at all.
     return isPlayableDeck(obj) ? { decks: [obj], maps: [], invalidDecks: 0 } : undefined;
@@ -37,7 +37,7 @@ export const normalizeBundle = (parsed: unknown): BulkBundle | undefined => {
   const candidates: unknown[] = Array.isArray(obj.decks) ? obj.decks.filter(looksLikeDeck) : [];
   const decks = candidates.filter(isPlayableDeck);
   const maps = Array.isArray(obj.maps)
-    ? obj.maps.filter((m: any) => typeof m?.imgUrl === "string")
+    ? obj.maps.filter((m: { imgUrl?: unknown }): m is MapData => typeof m?.imgUrl === "string")
     : [];
   if (!candidates.length && !maps.length) return undefined;
   return { decks, maps, invalidDecks: candidates.length - decks.length };

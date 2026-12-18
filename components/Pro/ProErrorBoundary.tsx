@@ -123,7 +123,6 @@ export class ProErrorBoundary extends Component<
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     if (this.willAutoRecover(error)) {
-      // eslint-disable-next-line no-console
       console.warn("[pro] DOM was changed outside React, remounting:", error);
       // The render-fuzz seam must see every catch, recovered or not.
       this.props.onCaught?.(error, { componentStack: info.componentStack ?? undefined });
@@ -135,7 +134,6 @@ export class ProErrorBoundary extends Component<
     }
     // Never swallow: surface the message AND the component stack so a crash is
     // diagnosable from the console even when the panel only shows the message.
-    // eslint-disable-next-line no-console
     console.error(
       "[pro] game view render crashed:",
       error,

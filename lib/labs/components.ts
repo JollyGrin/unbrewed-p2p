@@ -48,9 +48,9 @@ export const parseLabsTtsSave = (save: unknown): LabsTtsModel[] => {
     if (!Array.isArray(objects)) return;
     for (const o of objects) {
       if (!o || typeof o !== "object") continue;
-      const obj = o as Record<string, any>;
+      const obj = o as Record<string, unknown>;
       if (obj.Name === "Custom_Model") {
-        const mesh = obj.CustomMesh ?? {};
+        const mesh = obj.CustomMesh as Record<string, unknown> ?? {};
         out.push({
           nickname: typeof obj.Nickname === "string" ? obj.Nickname : "",
           imageUrl: https(mesh.DiffuseURL),

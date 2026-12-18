@@ -76,10 +76,18 @@ export const retryAfterSeconds = (h: string | null, now = Date.now()): number | 
 export const rateLimitText = (r: { retryAfter?: number }): string =>
   r.retryAfter ? `Too many tries. Try again in ${r.retryAfter} s.` : "Too many tries at once. Wait a moment, then try again.";
 
+/** The parsed JSON body: every field read through typeof guards. */
+interface ApiBody {
+  nextMatch?: { match?: unknown; tournament?: { slug?: unknown } };
+  players?: { a?: MatchDetail["players"]["a"]; b?: MatchDetail["players"]["b"] };
+  replay?: { bundle?: unknown };
+  map?: TicketGrant["map"];
+  [k: string]: unknown;
+}
 const call = async <T>(
   path: string,
   init: RequestInit | undefined,
-  pick: (body: any) => T,
+  pick: (body: ApiBody) => T,
   timeoutMs?: number,
 ): Promise<Result<T>> => {
   const ctl = new AbortController();
@@ -105,7 +113,7 @@ const call = async <T>(
       },
     });
     noteResponseClock(res.headers);
-    let body: any = null;
+    let body: ApiBody | null = null;
     try {
       body = await res.json();
     } catch {
@@ -115,7 +123,7 @@ const call = async <T>(
     // is a grant like any other (p2p #1250): its ticket goes back into the
     // caller's own room, or finishes opening it — `decision` says which.
     const roomId: string | null = typeof body?.roomId === "string" ? body.roomId : null;
-    if (res.ok) return { ok: true, value: pick(body) };
+    if (res.ok) return { ok: true, value: pick(body!) };
     if (body?.decision === "seat_held") return { ok: false, reason: "conflict", code: "seat_held", roomId };
     const code: string | undefined =
       typeof body?.error === "string" ? body.error : undefined;
@@ -160,7 +168,7 @@ const call = async <T>(
   }
 };
 
-const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 export const listTournaments = (opts: { mine?: boolean } = {}) =>
   call(`/tournaments${opts.mine ? "?mine=1" : ""}`, undefined, (b) => {
@@ -288,7 +296,7 @@ export const getMatch = (slug: string, matchId: string) =>
     liveRoom: (b.liveRoom ?? null) as MatchDetail["liveRoom"],
   }));
 
-const grant = (b: any): TicketGrant => ({
+const grant = (b: ApiBody): TicketGrant => ({
   action: b.action === "join" ? "join" : "create",
   ticket: String(b.ticket ?? ""),
   gameIndex: Number(b.gameIndex ?? 0),

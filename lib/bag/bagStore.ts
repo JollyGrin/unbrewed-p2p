@@ -553,7 +553,7 @@ export { cloudFailureMessage };
 
 /** Test-only: cold-start every backend. */
 export const __resetBagStoresForTests = () => {
-  for (const store of [deckStore, mapStore] as KindStore<any>[]) {
+  for (const store of [deckStore, mapStore] as (KindStore<DeckImportType> | KindStore<MapData>)[]) {
     store.local = [];
     store.localLoaded = false;
     store.cloud = [];

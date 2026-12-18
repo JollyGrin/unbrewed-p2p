@@ -111,7 +111,6 @@ export const DiceOverlay = () => {
         pendingNotationRef.current = null;
       }
     })().catch((err) => {
-      // eslint-disable-next-line no-console
       console.error("DiceOverlay: failed to initialize dice-box", err);
     });
     return () => {
