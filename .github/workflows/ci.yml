@@ -1,0 +1,64 @@
+# Checks for pull requests and main (issue #1741): lint, typecheck, jest fast
+# tier. Separate from nextjs.yml (the Pages deploy) on purpose: the deploy
+# does not wait on this workflow and this workflow never deploys.
+name: CI
+
+on:
+  # Any base branch, so PRs into train branches are checked too.
+  pull_request:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a PR replaces the run for the older commit. Runs on main are
+# keyed by commit, so every commit on main keeps its own result.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, typecheck, jest
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      # Copy of the guard in nextjs.yml (issue #1740), so a second lockfile is
+      # caught on the PR and not only on the deploy. Keep the two lists the same.
+      - name: Fail on a second lockfile
+        run: |
+          found=0
+          for f in yarn.lock pnpm-lock.yaml npm-shrinkwrap.json bun.lock bun.lockb; do
+            if [ -e "$f" ]; then
+              echo "::error::$f found at the repo root. package-lock.json is the only lockfile (issue #1740); delete $f and install with npm."
+              found=1
+            fi
+          done
+          exit $found
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      # Frozen install: fails if package-lock.json is out of step with
+      # package.json. The tracked .npmrc sets legacy-peer-deps.
+      - name: Install dependencies
+        id: install
+        run: npm ci
+      # The three checks below each run even if an earlier one failed, so one
+      # run shows every problem. The job is red if any of them is.
+      - name: Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run lint
+      - name: Typecheck
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npx --no-install tsc --noEmit
+      # Changelog validate + jest fast tier (everything except the slow render
+      # files in jest.slowTests.mjs).
+      - name: Test
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm test
