@@ -47,8 +47,9 @@ const FIELD = {
 const nameOf = (entries: readonly EntryName[], id: string | null) =>
   entries.find((e) => e.id === id)?.username ?? "Player";
 
+type RunResult = { ok: boolean; handled?: boolean; reason?: unknown; code?: unknown; message?: unknown; ticketsExpireAt?: unknown; retryAfter?: unknown };
 type Run = (
-  call: () => Promise<{ ok: boolean } & Record<string, any>>,
+  call: () => Promise<RunResult>,
 ) => Promise<boolean>;
 
 /** Busy/error state shared by the forms and rows. */
@@ -65,7 +66,7 @@ const useRun = (onDone: () => void) => {
       onDone();
       return true;
     }
-    setError(organizerErrorText(r as any));
+    setError(organizerErrorText(r as Parameters<typeof organizerErrorText>[0]));
     return false;
   };
   return { busy, error, run };
@@ -126,7 +127,7 @@ export const OverrideForm = ({
         return { ok: false, handled: true };
       }
       // The api may say the match had a live game when it was decided (not always sent).
-      if (r.ok && (r.value as any)?.gameInPlay) {
+      if (r.ok && (r.value as { gameInPlay?: boolean } | undefined)?.gameInPlay) {
         gameInPlayRef.current = true;
         setGameInPlay(true);
       }
@@ -194,7 +195,7 @@ export const OverrideForm = ({
             placeholder="Note (shown on the match)"
             aria-label="Note"
             value={note}
-            onChange={(e: any) => setNote(e.target.value)}
+            onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setNote(e.target.value)}
           />
           {inPlay && (
             <Box mt="8px" p="10px 12px" borderRadius="8px" bg="rgba(224,168,46,0.18)" fontSize="14px" role="alert" data-testid="override-in-play-warning">
@@ -295,7 +296,7 @@ export const MatchupForm = ({
         {...FIELD}
         aria-label={`${nameOf(entries, id)} plays`}
         value={value}
-        onChange={(e: any) => set(e.target.value)}
+        onChange={(e: React.ChangeEvent<HTMLSelectElement>) => set(e.target.value)}
       >
         <option value="">Player chooses</option>
         {value && !decks.some((d) => d.heroId === value) && (

@@ -40,7 +40,7 @@ export const BoardCanvas: React.FC<BoardProps> = ({
   screenToBoardRef,
   rotated,
 }) => {
-  const parentRef: RefObject<any> = useRef();
+  const parentRef = useRef<HTMLDivElement | null>();
   const canvasRef: RefObject<SVGSVGElement> = useRef(null);
   const gRef = useRef<SVGGElement | null>(null);
 
@@ -80,7 +80,7 @@ export const BoardCanvas: React.FC<BoardProps> = ({
   });
 
   return (
-    <Box h="100%" w="100%" ref={parentRef}>
+    <Box h="100%" w="100%" ref={parentRef as RefObject<HTMLDivElement>}>
       <svg ref={canvasRef} style={{ margin: "0 auto", display: "block" }}>
         <image
           className="background"

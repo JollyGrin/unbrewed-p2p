@@ -71,7 +71,6 @@ export default function App({ Component, pageProps }: AppProps) {
             <AnalyticsProvider />
             <AnalyticsNotice />
             <StaleClientBanner />
-            {/* @ts-ignore */}
             <Component {...pageProps} />
           </ChakraProvider>
         </Hydrate>

@@ -161,7 +161,7 @@ export const LifecyclePanel = ({
           </Box>
           <Box>
             <Label>Seats</Label>
-            <Box as="select" {...FIELD} aria-label="Seats" value={form.size} onChange={(e: any) => setForm(editWithShape(t, form, { size: Number(e.target.value) }))}>
+            <Box as="select" {...FIELD} aria-label="Seats" value={form.size} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setForm(editWithShape(t, form, { size: Number(e.target.value) }))}>
               {sizesFor(t.format).map((s) => (
                 <option key={s} value={s} disabled={s < players}>{s}{s < players ? " (fewer than joined)" : ""}</option>
               ))}
@@ -169,7 +169,7 @@ export const LifecyclePanel = ({
           </Box>
           <Box>
             <Label>Time per match</Label>
-            <Box as="select" {...FIELD} aria-label="Time per match" value={form.matchWindowHours} onChange={(e: any) => setForm({ ...form, matchWindowHours: Number(e.target.value) })}>
+            <Box as="select" {...FIELD} aria-label="Time per match" value={form.matchWindowHours} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setForm({ ...form, matchWindowHours: Number(e.target.value) })}>
               {WINDOWS.map((w) => <option key={w.hours} value={w.hours}>{w.label}</option>)}
             </Box>
           </Box>

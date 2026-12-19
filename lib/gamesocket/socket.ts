@@ -1,6 +1,7 @@
 import { PositionBlob } from "@/components/Positions/position.type";
 import {
   WebsocketMessage,
+  SendEnvelope,
   pingMessage,
   pongMessage,
   PlayerState,
@@ -36,7 +37,7 @@ export interface WebsocketReturn {
   close: () => void;
 }
 
-const js = (e: any) => JSON.stringify(e);
+const js = (e: unknown): string => JSON.stringify(e);
 const jp = (e: string) => JSON.parse(e);
 
 const MAX_RETRY_DELAY_MS = 10_000;
@@ -78,12 +79,12 @@ export const initializeWebsocket = ({
   const connect = () => {
     onStatus?.("connecting");
     ws = new WebSocket(buildSocketURL(connectURL, gid, name, readIdentity()));
-    ws.onopen = (_: any): void => {
+    ws.onopen = (_: Event): void => {
       retries = 0;
       onStatus?.("open");
       ws.send(js(pingMessage));
     };
-    ws.onmessage = (event: any): void => {
+    ws.onmessage = (event: MessageEvent<string>): void => {
       const data: WebsocketMessage = jp(event.data);
       switch (data.msgtype) {
         case "ping":
@@ -99,7 +100,7 @@ export const initializeWebsocket = ({
           return;
       }
     };
-    ws.onerror = (event: any): void => {
+    ws.onerror = (event: Event): void => {
       console.error("websocket error", event);
     };
     ws.onclose = (): void => {
@@ -113,7 +114,7 @@ export const initializeWebsocket = ({
   };
   connect();
 
-  const send = (message: WebsocketMessage): void => {
+  const send = (message: WebsocketMessage | SendEnvelope): void => {
     if (ws.readyState !== WebSocket.OPEN) {
       console.warn("websocket not open, message dropped", message.msgtype);
       return;
@@ -127,16 +128,14 @@ export const initializeWebsocket = ({
         // TODO: Idk why this happens, but some undedfined state is being passed in
         return;
       }
-      //@ts-ignore
-      send({ msgtype: "playerstate", content: state } as WebsocketMessage);
+      send({ msgtype: "playerstate", content: state } satisfies SendEnvelope);
     },
     updateMyPlayerPosition: (state: PositionBlob): void => {
       if (!state) {
         // TODO: Idk why this happens, but some undedfined state is being passed in
         return;
       }
-      //@ts-ignore
-      send({ msgtype: "playerposition", content: state } as WebsocketMessage);
+      send({ msgtype: "playerposition", content: state } satisfies SendEnvelope);
     },
     close: (): void => {
       closedByClient = true;
