@@ -141,6 +141,7 @@ import {
 import {
   AttachItem,
   cardAffordances,
+  promptCardAffordances,
   cardLabel,
   cardTitle,
   describeAction,
@@ -437,6 +438,7 @@ const PromptPanel = ({
   headline = null,
   optionCaptions = null,
   waitingText = "opponent is deciding…",
+  compact = false,
 }: {
   prompt: ViewPrompt;
   you: PlayerView["you"];
@@ -499,14 +501,24 @@ const PromptPanel = ({
   optionCaptions?: Record<string, string> | null;
   /** What a seat that is not choosing reads; null when `headline` already says it. */
   waitingText?: string | null;
+  /** Phones, and the desktop dock during a combat (#1738): the source / preview
+   *  card shrinks to a thumbnail beside the heading instead of a 6.5rem face
+   *  above the options, so the options sit higher in the sheet / dock. */
+  compact?: boolean;
 }) => {
   const picking = !!multiPick && prompt.player === you;
   // Issue #1744: the option lists the dock keeps in view (lib/pro/promptOptionsInView).
   // Not for a board-target prompt: its answer is on the board, and it stays as before.
   const optionsMark = promptOptionsMark(!boardHint);
   const primaryLine = picking ? multiPickHeading : (budgetLine ?? headline ?? secretMarkPromptDescription(prompt.description));
-  return (
-  <Box bg="brand.surface" border="2px solid" borderColor="brand.accent" borderRadius="0.5rem" p="1rem">
+  // The card faces that give the prompt its context: the source (both seats) and,
+  // for the chooser, the legacy best-effort preview.
+  const contextCards = [
+    sourceInstance && !picking ? sourceInstance : null,
+    prompt.player === you && previewInstance && !picking ? previewInstance : null,
+  ].filter((c): c is CardInstanceId => !!c);
+  const header = (
+    <>
     <Text fontFamily="ArchivoNarrow" fontWeight="bold" mb="0.5rem" color="brand.accent">
       {title ?? prompt.kind.replace(/_/g, " ")}
     </Text>
@@ -540,18 +552,33 @@ const PromptPanel = ({
         {noteLine}
       </Text>
     )}
-    {sourceInstance && !picking && (
-      <Box w="6.5rem" sx={{ aspectRatio: "63 / 88" }} mb="0.5rem">
-        <CardFace card={resolveCard(sourceInstance)} fallback={cardLabel(catalog, sourceInstance)} />
-      </Box>
+    </>
+  );
+  return (
+  <Box bg="brand.surface" border="2px solid" borderColor="brand.accent" borderRadius="0.5rem" p={compact ? "0.75rem" : "1rem"}>
+    {compact && contextCards.length > 0 ? (
+      <Flex gap="0.6rem" alignItems="flex-start">
+        <Box flex="1" minW={0}>
+          {header}
+        </Box>
+        {contextCards.map((c, i) => (
+          <Box key={i} data-testid="pro-prompt-context-thumb" w="3.5rem" flexShrink={0} sx={{ aspectRatio: "63 / 88" }} mb="0.5rem">
+            <CardFace card={resolveCard(c)} fallback={cardLabel(catalog, c)} />
+          </Box>
+        ))}
+      </Flex>
+    ) : (
+      <>
+        {header}
+        {contextCards.map((c, i) => (
+          <Box key={i} w="6.5rem" sx={{ aspectRatio: "63 / 88" }} mb="0.5rem">
+            <CardFace card={resolveCard(c)} fallback={cardLabel(catalog, c)} />
+          </Box>
+        ))}
+      </>
     )}
     {prompt.player === you ? (
       <>
-        {previewInstance && !picking && (
-          <Box w="6.5rem" sx={{ aspectRatio: "63 / 88" }} mb="0.5rem">
-            <CardFace card={resolveCard(previewInstance)} fallback={cardLabel(catalog, previewInstance)} />
-          </Box>
-        )}
         {boardHint && (
           <Text fontSize="0.85rem" mb={buttonOptions.length ? "0.5rem" : 0} color="brand.parchment">
             {boardHint}
@@ -5285,20 +5312,23 @@ const LiveGame = ({
   // sheet, hand drawer and log sheet are deliberately NOT measured: they are
   // overlays over a full-bleed board, and re-fitting the map under each one
   // would make the board jump every time a prompt opened.
-  const mobileChipsRef = useRef<HTMLDivElement>(null);
-  const mobileControlsRef = useRef<HTMLDivElement>(null);
-  const mobileSheetRef = useRef<HTMLDivElement>(null);
+  // Held as elements (callback refs into state), not ref objects: the controls
+  // mount after this hook first runs and the sheet swaps nodes with the slim pick
+  // bar, and the measurement has to follow whichever node is mounted (#1738).
+  const [mobileChipsEl, mobileChipsRef] = useState<HTMLDivElement | null>(null);
+  const [mobileControlsEl, mobileControlsRef] = useState<HTMLDivElement | null>(null);
+  const [mobileSheetEl, mobileSheetRef] = useState<HTMLDivElement | null>(null);
   const [mobileSheetShown, setMobileSheetShown] = useState(false);
-  const mobileChipsH = useElementHeight(mobileChipsRef, mobile);
+  const mobileChipsH = useElementHeight(mobileChipsEl, mobile);
   // The desktop HUD's measured bottom: the Keen Hearing panel sits below it, however
   // many sidekick rows have grown the plates.
   const [hudOverlayEl, setHudOverlayEl] = useState<HTMLDivElement | null>(null);
   const hudBottom = useElementBottom(mobile ? null : hudOverlayEl);
-  const mobileControlsH = useElementHeight(mobileControlsRef, mobile && !rail);
+  const mobileControlsH = useElementHeight(mobileControlsEl, mobile && !rail);
   // The decision sheet IS counted (unlike the hand drawer and the log): it is
   // force-open for whole stretches of a game, and a board centred behind it
   // sits half off-screen under a screenful of empty table.
-  const mobileSheetH = useElementHeight(mobileSheetRef, mobile && !rail && mobileSheetShown);
+  const mobileSheetH = useElementHeight(mobileSheetEl, mobile && !rail && mobileSheetShown);
   // px of the stage hidden behind that chrome, so the initial fit centers the
   // board in the part of the screen nothing is standing on. Mirrors the padding
   // the non-zoom fallback below still uses.
@@ -8042,8 +8072,13 @@ const LiveGame = ({
   // Hand affordances: a card is playable iff a server-offered action carries
   // its instance id (pure logic in lib/pro/actionDock — seat-agnostic, so a
   // multiplayer BOOST_MOVE from p3 renders and sends exactly like a duel seat).
-  const actionsForCard = (instance: CardInstanceId) =>
-    cardAffordances(legalActions, instance, attachItemContext);
+  // …plus, for a prompt that offers cards in your hand, a "Choose" that answers
+  // it (#1738): the phone's hand drawer opens over such a prompt, and its cards
+  // must answer it rather than ignore the tap.
+  const actionsForCard = (instance: CardInstanceId) => [
+    ...cardAffordances(legalActions, instance, attachItemContext),
+    ...promptCardAffordances(promptForMe, view.you, promptCardOptions, instance),
+  ];
 
   // Playing from the mobile hand drawer closes it (direction B): the card is
   // gone from the hand and whatever the play triggers — a prompt, a combat —
@@ -8139,8 +8174,12 @@ const LiveGame = ({
   // the confirm buttons. Hide it while one is up; a hand prompt brings it back.
   const handPeekHidden = mobile && !rail && mobileSheetShown && !handOpen && !handDecision;
   // The rail's card picker already shows the cards in question as faces; the
-  // hand strip under it would only squeeze the picker below the fold.
-  const railPickerOpen = mobile && rail && cardChoiceGroups(dockActionRows.map((r) => r.action)).length > 0;
+  // hand strip under it would only squeeze the picker below the fold. The same
+  // goes for a prompt asking this seat (#1738): on a 390px-tall landscape phone
+  // the strip left room for about one of SOULFIRE's four options. A prompt that
+  // offers hand cards shows them as faces in its own panel.
+  const railPickerOpen =
+    mobile && rail && (cardChoiceGroups(dockActionRows.map((r) => r.action)).length > 0 || !!promptForMe);
 
   // The board's data, built once and worn by whichever presentation is mounted
   // (tabletop board view phase 1): the flat board or the tabletop one. Kept as
@@ -8299,7 +8338,17 @@ const LiveGame = ({
             you={view.you}
             onRespond={respondToPrompt}
             buttonOptions={promptButtonOptions}
-            cardOptions={[...promptCardOptions, ...promptRevealCardOptions]}
+            // While the portrait hand drawer is open for this prompt, the offered
+            // hand cards are answered from the drawer itself (#1738), so the sheet
+            // above it drops their faces and keeps the rest of the question. Only
+            // in portrait: a phone turned to the rail keeps `handOpen` but has no
+            // drawer, and the faces must stay.
+            cardOptions={[
+              ...(mobile && !rail && handOpen && handDecision
+                ? promptCardOptions.filter((o) => !view.self.hand.includes(o.instance))
+                : promptCardOptions),
+              ...promptRevealCardOptions,
+            ]}
             multiPick={promptMultiPick}
             multiPickHeading={promptMultiPickHeading}
             boardHint={promptBoardHint && mobile ? touchCopy(promptBoardHint) : promptBoardHint}
@@ -8317,6 +8366,10 @@ const LiveGame = ({
             headline={sidekickChoice ? sidekickChoiceHeadline(sidekickChoice, view.you, sidekickSeat) : null}
             optionCaptions={sidekickOptionCaptions}
             waitingText={sidekickChoice ? null : undefined}
+            // Phones always; desktop while a combat panel shares the dock with
+            // it, where the full-size source card pushed an AFTER prompt's last
+            // option ("Stay") under the dock's fold at 1440x900 (#1738).
+            compact={mobile || !!(visualOn ? panelCombat : view.combat)}
           />
         ) : null
       }

@@ -218,14 +218,18 @@ describe("ProBoard auto-focus with region panels (#834)", () => {
     showPicks(["s1", "hut-1"]);
     await nextFrame();
 
-    // s1's centre (110, 110) lands on the viewport centre (450, 800) at the
-    // maximum zoom — the hut pick's screen spot (far down, under the panel)
-    // plays no part in the box, so the view is neither dragged toward it nor
-    // zoomed out to span the two.
+    // The view zooms to the maximum on s1 alone — the hut pick's screen spot
+    // (far down, under the panel) plays no part in the box, so the view is
+    // neither dragged toward it nor zoomed out to span the two. s1 sits near
+    // the board's top-left corner, so centring it (tx 120, ty 470) would leave
+    // empty table; the focus pins the board's corner to the viewport's instead
+    // (#1738), with s1 (screen 330..390) still on screen.
     const { tx, ty, scale } = readTransform(frame);
     expect(scale).toBeCloseTo(ZOOM_MAX, 3);
-    expect(tx).toBeCloseTo(450 + ZOOM_MAX * (0 - 110), 1);
-    expect(ty).toBeCloseTo(800 + ZOOM_MAX * (0 - 110), 1);
+    expect(tx).toBeCloseTo(0, 1);
+    expect(ty).toBeCloseTo(0, 1);
+    expect(tx + ZOOM_MAX * 130).toBeLessThanOrEqual(VIEWPORT.w);
+    expect(ty + ZOOM_MAX * 130).toBeLessThanOrEqual(VIEWPORT.h);
   });
 
   it("keeps the resting fit when every pick is inside the hut panel", async () => {
@@ -310,14 +314,15 @@ describe("ProBoard combat framing with region panels (#852)", () => {
     fight();
     await nextFrame();
 
-    // Same box as #834's pick test: the on-board token's centre (110, 110) lands
-    // on the viewport centre at the maximum zoom. The hut token's screen spot
-    // (far down, under the panel) plays no part, so the view is neither dragged
-    // toward it nor zoomed out to span the two.
+    // Same box as #834's pick test: maximum zoom on the on-board token alone,
+    // its corner position pinned to the viewport's corner rather than centred
+    // over empty table (#1738). The hut token's screen spot (far down, under
+    // the panel) plays no part, so the view is neither dragged toward it nor
+    // zoomed out to span the two.
     const { tx, ty, scale } = readTransform(frame);
     expect(scale).toBeCloseTo(ZOOM_MAX, 3);
-    expect(tx).toBeCloseTo(450 + ZOOM_MAX * (0 - 110), 1);
-    expect(ty).toBeCloseTo(800 + ZOOM_MAX * (0 - 110), 1);
+    expect(tx).toBeCloseTo(0, 1);
+    expect(ty).toBeCloseTo(0, 1);
   });
 
   it("eases onto the combatants instead of snapping (#835 via the shared focus path)", async () => {

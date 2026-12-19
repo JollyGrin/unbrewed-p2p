@@ -408,11 +408,21 @@ export function useZoomPan(
           fitScaleRef.current,
           Math.min(ZOOM_MAX, (current.scale * FOCUS_MAX_PICK_PX) / Math.max(capPx, 1))
         ),
+        // The board's on-screen size at scale 1, so the focus never leaves a band
+        // of empty table between the board and the chrome (#1738). Flat board
+        // only: the tilted table draws a box of its own (`measureContent`) that
+        // the layout frame does not describe, so it keeps the plain centring.
+        content: measureContent
+          ? undefined
+          : {
+              width: rotated ? f.offsetHeight : f.offsetWidth,
+              height: rotated ? f.offsetWidth : f.offsetHeight,
+            },
       });
       setEased(true);
       setState((prev) => (same(prev, next) ? prev : next));
     },
-    [enabled, frameRef, rotated, top, right, bottom, left, computeFit, fit]
+    [enabled, frameRef, rotated, top, right, bottom, left, computeFit, fit, measureContent]
   );
 
   const releaseFocus = useCallback(() => {
