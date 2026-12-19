@@ -388,6 +388,15 @@ export const HERO_DECK_IDS: Record<string, string> = {
   // tokens cropped from the club's character images (Mouse, Murphy) and from the Ventris
   // Cyclis art (Dresden). Uncredited third-party art, licence unresolved (R7): LAB ONLY.
   "harry-dresden": "harry-dresden",
+  // John Wick (unmatched.cards LmYw, version q8vcMy92, by Drakmorten), lab tier: issue #1753 ↔
+  // engine PR #1052 (@c64c0588, rules file data/heroes/john-wick.rules.ts). Rights confirmed by
+  // Dean 2026-12-17 (take down on request). No sidekick, and the deck emits no counters or flags,
+  // so there is no HERO_STATE_FLAGS entry. ART: the author's 18 card illustrations + cardback,
+  // mirrored from the deck's imageshack uploads into public/evergreen-decks/art/LmYw (webp q78,
+  // 1000px max; as submitted). They are loose illustrations, not full cards, so they ride
+  // `imageUrl` through the template (Superman precedent). The hero token is a square crop of
+  // John Wick's face from the P30L illustration.
+  "john-wick": "LmYw",
 };
 
 /**

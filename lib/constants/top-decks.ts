@@ -86,11 +86,15 @@ export const POPULAR_DECKS: PopularDeckMeta[] = [
   {
     id: "LmYw",
     name: "John Wick",
-    hero: "john wick",
+    hero: "John Wick",
     author: "Drakmorten",
     likes: 137,
-    highlightColour: "#121311",
-    cardbackUrl: "https://i.ibb.co/C9MzW1w/Card-Back-Red-1-1.jpg",
+    highlightColour: "#c8202a",
+    // Lab tier (issue #1753 ↔ engine #1052): public, with the caution badge. Art and cardback
+    // are the author's, self-hosted under public/evergreen-decks/art/LmYw.
+    lab: true,
+    tier: "lab",
+    cardbackUrl: "/evergreen-decks/art/LmYw/cardback.webp",
   },
   {
     id: "lB-k",
