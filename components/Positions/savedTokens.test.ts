@@ -6,6 +6,7 @@ import {
   TOKEN_LABEL_MAX,
   canFlip,
   clampLabel,
+  shownImage,
   shownSheet,
   spawnSavedTokens,
   toSavedToken,
@@ -152,6 +153,66 @@ describe("flip helpers", () => {
     expect(shownSheet(flipped)).toEqual({ cols: 2, rows: 1, index: 1 });
     expect(flipped.sheet.index).toBe(0);
     expect(shownSheet({ ...flipped, flipped: !flipped.flipped })).toEqual(sheet);
+  });
+
+  const FRONT = "https://example.test/front.png";
+  const BACK = "https://example.test/back.png";
+
+  it("an image token with a back image can flip (#1749)", () => {
+    expect(canFlip({ imageUrl: FRONT, altImageUrl: BACK })).toBe(true);
+    expect(canFlip({ imageUrl: FRONT })).toBe(false);
+    expect(canFlip({ imageUrl: FRONT, altImageUrl: "" })).toBe(false);
+    // nothing to flip from
+    expect(canFlip({ altImageUrl: BACK })).toBe(false);
+  });
+
+  it("shows the back image when flipped, the front when not", () => {
+    const token = { imageUrl: FRONT, altImageUrl: BACK };
+    expect(shownImage(token)).toEqual({ url: FRONT, sheet: undefined });
+    expect(shownImage({ ...token, flipped: true })).toEqual({
+      url: BACK,
+      sheet: undefined,
+    });
+    // a stale `flipped` with no back left still draws the front
+    expect(shownImage({ imageUrl: FRONT, flipped: true }).url).toBe(FRONT);
+  });
+
+  it("a back image drops the front's sheet crop", () => {
+    const token = { imageUrl: FRONT, altImageUrl: BACK, sheet };
+    expect(shownImage(token)).toEqual({ url: FRONT, sheet });
+    expect(shownImage({ ...token, flipped: true })).toEqual({
+      url: BACK,
+      sheet: undefined,
+    });
+  });
+
+  it("a sheet token with an altIndex keeps flipping within its sheet", () => {
+    const token = {
+      imageUrl: FRONT,
+      altImageUrl: BACK,
+      sheet,
+      altIndex: 1,
+      flipped: true,
+    };
+    expect(shownImage(token)).toEqual({
+      url: FRONT,
+      sheet: { cols: 2, rows: 1, index: 1 },
+    });
+  });
+
+  it("a loadout keeps the back image and spawns on the front", () => {
+    const saved = toSavedToken({
+      id: "me#1",
+      x: 1,
+      y: 2,
+      imageUrl: FRONT,
+      altImageUrl: BACK,
+      flipped: true,
+    });
+    expect(saved).toEqual({ imageUrl: FRONT, altImageUrl: BACK });
+    const [spawned] = spawnSavedTokens(JSON.parse(JSON.stringify([saved])), "me");
+    expect(spawned.altImageUrl).toBe(BACK);
+    expect(spawned).not.toHaveProperty("flipped");
   });
 
   it("clampLabel caps a label at TOKEN_LABEL_MAX", () => {

@@ -331,6 +331,18 @@ describe("quantity and token names", () => {
     expect(asked).not.toContain(zero.title);
   });
 
+  it("sends a back image as the second state (#1749)", () => {
+    const deck = tokenDeck();
+    deck.savedTokens = [
+      { imageUrl: "/tokens/front.png", altImageUrl: "/tokens/back.png" },
+    ];
+    const r = deckToPlayerPack(deck, { faces: fakeFaces });
+    expect(r.pieces.find((p) => p.role === "token")!.piece.states).toEqual([
+      { face: "https://unbrewed.xyz/tokens/front.png" },
+      { face: "https://unbrewed.xyz/tokens/back.png" },
+    ]);
+  });
+
   it("uses a saved token's own name when it has one", () => {
     const deck = tokenDeck();
     deck.savedTokens = [

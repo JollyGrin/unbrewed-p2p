@@ -3,7 +3,7 @@ import {
   OwnedToken,
   TOKEN_LABEL_MAX,
   cardTokenHeight,
-  shownSheet,
+  shownImage,
 } from "@/components/Positions/position.type";
 import { TokenMarkup, hexColor } from "./index";
 import { cardTokenMarkup, sheetImageMarkup } from "./cardFace";
@@ -36,7 +36,8 @@ export const tokenSize = (d: OwnedToken): { w: number; h: number } => {
  * chosen by which fields are present — `card` → `imageUrl` (whole image or a
  * `sheet` cell) → `icon` → a plain colour disc. The display fields (#1003)
  * only decorate that choice: `clip` rounds an image face, `flipped` picks the
- * `altIndex` cell of a sheet, `label` hangs a name under any token.
+ * `altIndex` cell of a sheet or the `altImageUrl` back image, `label` hangs a
+ * name under any token.
  *
  * `brokenImage` says the board saw this token's image fail to load: the face
  * becomes a placeholder, and the label, counter and rings still draw.
@@ -83,17 +84,17 @@ export function tokenMarkup(
         ? monogram()
         : TokenMarkup.missingImage({ w, h, round });
   } else if (d.imageUrl) {
-    const sheet = shownSheet(d);
+    const { url = d.imageUrl, sheet } = shownImage(d);
     inner = !sheet
       ? TokenMarkup.image({
-          url: d.imageUrl,
+          url,
           w,
           h,
           fit: round ? "slice" : "meet",
         })
       : isCardAspect(w, h)
-        ? sheetImageMarkup({ id: d.id, url: d.imageUrl, sheet, w, h })
-        : TokenMarkup.sheetCell({ url: d.imageUrl, w, h, ...sheet });
+        ? sheetImageMarkup({ id: d.id, url, sheet, w, h })
+        : TokenMarkup.sheetCell({ url, w, h, ...sheet });
     if (round) {
       inner = TokenMarkup.circleClip({
         id: `tokclip-${safeId(d.id)}`,

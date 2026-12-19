@@ -36,7 +36,7 @@ import { KeyHint } from "@/components/Game/Keybinds/key-hint";
 export const TokenEditPanel: FC<{
   token: BoardToken;
   onChange: (patch: Partial<BoardToken>) => void;
-  /** Two-faced pieces (a `sheet` with an `altIndex`) only. */
+  /** Two-faced pieces (see `canFlip`) only. */
   onFlip?: () => void;
   onDelete: () => void;
   onClose: () => void;
