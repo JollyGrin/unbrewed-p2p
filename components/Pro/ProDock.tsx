@@ -1319,6 +1319,11 @@ export const ProDock = ({
           Forfeit
         </Button>
       )}
+      {/* Issue #1747: keeps the scroll range (no clamp, no jump) when the cue strip
+          goes away at the end of it. mt cancels the flex gap this item adds. */}
+      {promptOptions.bottomPad > 0 && (
+        <Box data-testid="pro-dock-scroll-pad" aria-hidden flexShrink={0} h={`${promptOptions.bottomPad}px`} mt="-0.6rem" />
+      )}
     </Flex>
   );
 
@@ -1331,25 +1336,46 @@ export const ProDock = ({
       {bodyScroll}
       {promptOptions.cue.shown && (
         <Flex
+          ref={promptOptions.cue.stripRef}
           data-testid="pro-prompt-more-options-strip"
           flexShrink={0}
           justify="center"
+          gap="0.5rem"
           py="0.3rem"
           borderTop="1px solid rgba(231, 204, 152, 0.25)"
           boxShadow="0 -10px 14px -10px rgba(12, 4, 16, 0.85)"
         >
-          <Button
-            data-testid="pro-prompt-more-options"
-            size="xs"
-            borderRadius="999px"
-            bg="brand.accent"
-            color="brand.surfaceDim"
-            _hover={{ filter: "brightness(1.1)" }}
-            rightIcon={<TbChevronDown />}
-            onClick={promptOptions.cue.onActivate}
-          >
-            More options
-          </Button>
+          {/* Options above the fold (issue #1747): after the cue's own scroll the
+              first options sit above the visible top. Same strip, so the content
+              above it never shifts when this appears. */}
+          {promptOptions.cue.showUp && (
+            <Button
+              data-testid="pro-prompt-options-above"
+              size="xs"
+              borderRadius="999px"
+              bg="brand.accent"
+              color="brand.surfaceDim"
+              _hover={{ filter: "brightness(1.1)" }}
+              rightIcon={<TbChevronUp />}
+              onClick={promptOptions.cue.onActivateUp}
+            >
+              {promptOptions.cue.showDown ? "Above" : "More options"}
+            </Button>
+          )}
+          {promptOptions.cue.showDown && (
+            <Button
+              data-testid="pro-prompt-more-options"
+              size="xs"
+              borderRadius="999px"
+              bg="brand.accent"
+              color="brand.surfaceDim"
+              _hover={{ filter: "brightness(1.1)" }}
+              rightIcon={<TbChevronDown />}
+              onClick={promptOptions.cue.onActivate}
+            >
+              {promptOptions.cue.showUp ? "Below" : "More options"}
+            </Button>
+          )}
         </Flex>
       )}
     </Flex>

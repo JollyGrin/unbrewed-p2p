@@ -2,7 +2,9 @@ import { act, fireEvent, render } from "@testing-library/react";
 import {
   OptionsGeometry,
   PROMPT_OPTIONS_ATTR,
+  lessOptionsScrollTop,
   moreOptionsScrollTop,
+  optionsAboveFold,
   optionsBelowFold,
   optionsScrollTop,
   INFLIGHT_MAX_MS,
@@ -53,6 +55,41 @@ describe("optionsBelowFold", () => {
   });
 });
 
+describe("optionsBelowFold with the strip up (#1747)", () => {
+  it("lets the strip go once the list fits the area without it", () => {
+    const g: OptionsGeometry = { scrollTop: 800, viewH: 234, maxScroll: 400, top: 862, bottom: 1069 };
+    expect(optionsBelowFold(g)).toBe(true); // below the shortened area
+    expect(optionsBelowFold(g, 35)).toBe(false); // but inside the area the strip's height would give back
+    expect(optionsBelowFold({ ...g, scrollTop: 790 }, 35)).toBe(true);
+  });
+});
+
+describe("optionsAboveFold", () => {
+  const g: OptionsGeometry = { scrollTop: 927, viewH: 150, maxScroll: 1000, top: 862, bottom: 1069 };
+  it("is true while the window is inside the list and its top is clipped", () => {
+    expect(optionsAboveFold(g)).toBe(true);
+  });
+  it("is false with the first option in view, or once the whole list is above the window", () => {
+    expect(optionsAboveFold({ ...g, scrollTop: 854 })).toBe(false);
+    expect(optionsAboveFold({ ...g, scrollTop: 1100 })).toBe(false);
+  });
+  it("allows a pixel of rounding", () => {
+    expect(optionsAboveFold({ ...g, scrollTop: 863 })).toBe(false);
+  });
+});
+
+describe("lessOptionsScrollTop", () => {
+  it("scrolls to the list's top when that is within a page", () => {
+    expect(lessOptionsScrollTop({ scrollTop: 927, viewH: 150, maxScroll: 1000, top: 862, bottom: 1069 })).toBe(854);
+  });
+  it("pages back through a list taller than the scroll area", () => {
+    expect(lessOptionsScrollTop({ scrollTop: 1000, viewH: 150, maxScroll: 1100, top: 400, bottom: 1100 })).toBe(898);
+  });
+  it("never goes below the top of the content", () => {
+    expect(lessOptionsScrollTop({ scrollTop: 20, viewH: 150, maxScroll: 1000, top: 4, bottom: 300 })).toBe(0);
+  });
+});
+
 describe("moreOptionsScrollTop", () => {
   it("scrolls to the list's bottom when that is within a page", () => {
     expect(moreOptionsScrollTop(soulfire)).toBe(313);
@@ -95,6 +132,8 @@ const LATCH = 700;
 let layout: Layout;
 const soulfireLayout: Layout = { viewH: 764, contentH: 1164, optsTop: 862, optsBottom: 1069 };
 const small: Layout = { viewH: 150, contentH: 1164, optsTop: 862, optsBottom: 1069 };
+/** The list is a little shorter than the view, and the scroll range ends right at its top: the cue scroll leaves no option above. */
+const tight: Layout = { viewH: 212, contentH: 1074, optsTop: 862, optsBottom: 1069 };
 
 function fakeGeometry() {
   const isScroller = (el: Element) => el.getAttribute("data-testid") === "scroller";
@@ -119,7 +158,7 @@ type DockProps = { promptKey: string | null; marked: boolean; shell?: string; re
 const answered: string[] = [];
 
 function Dock({ promptKey, marked, shell = "a", reducedMotion = false, tick }: DockProps) {
-  const { scrollRef, onClickCapture, cue } = usePromptOptionsInView(promptKey, { latchMs: LATCH, reducedMotion });
+  const { scrollRef, onClickCapture, cue, bottomPad } = usePromptOptionsInView(promptKey, { latchMs: LATCH, reducedMotion });
   return (
     <div>
       {/* `shell` remounts the scroll element, as a phone sheet reopening does */}
@@ -132,11 +171,21 @@ function Dock({ promptKey, marked, shell = "a", reducedMotion = false, tick }: D
         <button data-testid="other" onClick={() => answered.push("other")}>
           undo
         </button>
+        {bottomPad > 0 && <div data-testid="pad" style={{ height: bottomPad }} />}
       </div>
       {cue.shown && (
-        <button data-testid="more" onClick={cue.onActivate}>
-          More options
-        </button>
+        <div data-testid="strip" ref={cue.stripRef}>
+          {cue.showUp && (
+            <button data-testid="above" onClick={cue.onActivateUp}>
+              Options above
+            </button>
+          )}
+          {cue.showDown && (
+            <button data-testid="more" onClick={cue.onActivate}>
+              More options
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
@@ -514,7 +563,7 @@ describe("usePromptOptionsInView", () => {
     });
 
     it("stays mounted and inert through the latch after its own scroll, so a second click does nothing", () => {
-      layout = small;
+      layout = tight;
       const q = open();
       frame();
       later(LATCH + 1);
@@ -527,7 +576,7 @@ describe("usePromptOptionsInView", () => {
       expect(scroller(q).scrollTop).toBe(900); // the second click did not scroll
       pointerClick(q.getByTestId("option"));
       expect(answered).toEqual([]); // and an option under the pointer is guarded
-      scroller(q).scrollTop = 927;
+      scroller(q).scrollTop = 862;
       act(() => void scroller(q).dispatchEvent(new Event("scroll")));
       later(LATCH + 2);
       expect(q.queryByTestId("more")).toBeNull();
@@ -565,7 +614,7 @@ describe("usePromptOptionsInView", () => {
     });
 
     it("hands focus to the scroll area when a keyboard-activated cue goes away", () => {
-      layout = small;
+      layout = tight;
       const q = open();
       frame();
       later(LATCH + 1);
@@ -576,6 +625,174 @@ describe("usePromptOptionsInView", () => {
       later(LATCH + 2); // jsdom drops focus to the body as the cue unmounts
       expect(q.queryByTestId("more")).toBeNull();
       expect(document.activeElement).toBe(scroller(q));
+    });
+  });
+});
+
+/**
+ * Issue #1747: a scroll area whose height depends on the cue strip, as in the dock
+ * (the strip is a sibling under it), and a scrollTop the browser clamps to the range.
+ */
+describe("usePromptOptionsInView: layout polish (#1747)", () => {
+  const STRIP = 35;
+  type Dyn = { viewH: number; contentH: number; optsTop: number; optsBottom: number };
+  let dyn: Dyn;
+  const tops = new WeakMap<Element, number>();
+  const isScroller = (el: Element) => el.getAttribute("data-testid") === "scroller";
+  const hasStrip = () => !!document.querySelector('[data-testid="strip"]');
+  const clientH = () => dyn.viewH - (hasStrip() ? STRIP : 0);
+  const scrollH = (el: Element) => dyn.contentH + (el.querySelector('[data-testid="pad"]') ? Number((el.querySelector('[data-testid="pad"]') as HTMLElement).style.height.replace("px", "")) : 0);
+  const maxScroll = (el: Element) => Math.max(scrollH(el) - clientH(), 0);
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    answered.length = 0;
+    jest.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return isScroller(this) ? clientH() : 0;
+    });
+    jest.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return isScroller(this) ? scrollH(this) : 0;
+    });
+    jest.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute("data-testid") === "strip" ? STRIP : 0;
+    });
+    // The browser keeps scrollTop inside the range as the range changes.
+    jest.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(function (this: Element) {
+      if (!isScroller(this)) return 0;
+      const v = Math.min(tops.get(this) ?? 0, maxScroll(this));
+      tops.set(this, v);
+      return v;
+    });
+    jest.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(function (this: Element, v: number) {
+      if (isScroller(this)) tops.set(this, Math.min(Math.max(v, 0), maxScroll(this)));
+    });
+    jest.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (isScroller(this)) return { top: 0, bottom: clientH() } as DOMRect;
+      if (this.hasAttribute(PROMPT_OPTIONS_ATTR)) {
+        const sc = this.closest('[data-testid="scroller"]') as HTMLElement;
+        return { top: dyn.optsTop - sc.scrollTop, bottom: dyn.optsBottom - sc.scrollTop } as DOMRect;
+      }
+      return { top: 0, bottom: 0 } as DOMRect;
+    });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  const frame = () => act(() => void jest.advanceTimersByTime(20));
+  const later = (ms: number) => act(() => void jest.advanceTimersByTime(ms));
+  const open = (key = "p1") => {
+    const q = render(<Dock promptKey={null} marked={false} />);
+    q.rerender(<Dock promptKey={key} marked />);
+    frame();
+    return q;
+  };
+  /** The player's own scroll: a scroll event after setting scrollTop. */
+  const scrollTo = (q: ReturnType<typeof render>, top: number) => {
+    const el = q.getByTestId("scroller");
+    el.scrollTop = top;
+    act(() => void el.dispatchEvent(new Event("scroll")));
+  };
+  const resize = (viewH: number) => {
+    dyn.viewH = viewH;
+    act(() => void window.dispatchEvent(new Event("resize")));
+  };
+
+  describe("item 1: the strip hiding at the end of the scroll range", () => {
+    // A list that fits the view but not the view less the strip, with 11px of content after it.
+    beforeEach(() => {
+      dyn = { viewH: 260, contentH: 1080, optsTop: 862, optsBottom: 1069 };
+    });
+
+    it("moves no content when the strip hides at max scroll, and lets the spacer go once the player scrolls back", () => {
+      const q = open();
+      expect(q.queryByTestId("strip")).toBeNull(); // the opening scroll showed the whole list
+      scrollTo(q, 800); // the player scrolls up: the last option drops below the fold
+      expect(q.getByTestId("strip")).toBeTruthy();
+      expect(maxScroll(q.getByTestId("scroller"))).toBe(855);
+      scrollTo(q, 855); // ... and back down to the end of the range
+      expect(q.queryByTestId("strip")).toBeNull(); // the whole list is in view again
+      // without the spacer the browser would clamp to 820 and drop the content by 35px
+      expect(q.getByTestId("scroller").scrollTop).toBe(855);
+      expect(q.getByTestId("pad")).toBeTruthy();
+      expect(q.queryByTestId("strip")).toBeNull(); // it does not flicker back
+      scrollTo(q, 700); // far enough up that removing the spacer clamps nothing
+      expect(q.queryByTestId("pad")).toBeNull();
+      expect(q.getByTestId("scroller").scrollTop).toBe(700);
+    });
+
+    it("adds no spacer when the strip hides away from the end of the range", () => {
+      const q = open();
+      scrollTo(q, 800);
+      expect(q.getByTestId("strip")).toBeTruthy();
+      scrollTo(q, 817);
+      expect(q.queryByTestId("strip")).toBeNull();
+      expect(q.queryByTestId("pad")).toBeNull();
+      expect(q.getByTestId("scroller").scrollTop).toBe(817);
+    });
+
+    it("drops the spacer when the next prompt opens", () => {
+      const q = open();
+      scrollTo(q, 800);
+      scrollTo(q, 855);
+      expect(q.getByTestId("pad")).toBeTruthy();
+      q.rerender(<Dock promptKey="p2" marked />);
+      frame();
+      expect(q.queryByTestId("pad")).toBeNull();
+    });
+  });
+
+  describe("item 2: options above the fold after the cue's own scroll", () => {
+    beforeEach(() => {
+      dyn = { viewH: 150 + STRIP, contentH: 1164, optsTop: 862, optsBottom: 1069 };
+    });
+
+    it("shows an options-above cue once the cue scroll leaves the first options above the top, and scrolls back to them", () => {
+      const q = open();
+      expect(q.queryByTestId("above")).toBeNull(); // the opening scroll starts at the options
+      expect(q.getByTestId("more")).toBeTruthy();
+      later(LATCH + 1);
+      act(() => void fireEvent.click(q.getByTestId("more"), { detail: 1 }));
+      const el = q.getByTestId("scroller");
+      expect(el.scrollTop).toBeGreaterThan(854);
+      act(() => void el.dispatchEvent(new Event("scroll")));
+      later(LATCH + 2);
+      expect(q.getByTestId("above")).toBeTruthy(); // the strip stays, now pointing up
+      later(1);
+      act(() => void fireEvent.click(q.getByTestId("above"), { detail: 1 }));
+      expect(el.scrollTop).toBe(854); // the list's top, with the edge pad
+    });
+
+    it("shows no up cue while the first option is in view, or after the whole list scrolled away above", () => {
+      dyn.contentH = 1400;
+      const q = open();
+      expect(q.queryByTestId("above")).toBeNull();
+      scrollTo(q, 1100); // looking at what follows the list
+      expect(q.queryByTestId("above")).toBeNull();
+    });
+  });
+
+  describe("item 3: the strip after a resize", () => {
+    beforeEach(() => {
+      dyn = { viewH: 200, contentH: 1164, optsTop: 862, optsBottom: 1069 };
+    });
+
+    it("shows if and only if an option is below the fold, whichever way the window moved", () => {
+      const q = open();
+      scrollTo(q, 800);
+      expect(q.getByTestId("strip")).toBeTruthy(); // 1069 > 800 + 200
+      // grown until the list fits the whole area (1069 <= 800 + 270) though not the area less the strip
+      resize(270);
+      expect(q.queryByTestId("strip")).toBeNull();
+      resize(200);
+      expect(q.getByTestId("strip")).toBeTruthy();
+      resize(250);
+      expect(q.getByTestId("strip")).toBeTruthy(); // 1069 > 800 + 250
+      resize(267);
+      expect(q.getByTestId("strip")).toBeTruthy();
+      resize(268); // 1069 <= 800 + 268 + 1px slack: the list fits the whole area
+      expect(q.queryByTestId("strip")).toBeNull();
     });
   });
 });
