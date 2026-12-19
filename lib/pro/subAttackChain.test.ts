@@ -275,3 +275,23 @@ describe("subAttackDisplayName (#1731: every shipped sub-attack wears its own pr
     expect(subAttackDisplayName("  le5 - SUBMACHINE gun ")).toBe("UNLOAD!");
   });
 });
+
+describe("advanceSubAttackChain — reveal and sub-attack in ONE batch (#1731, real engine batch)", () => {
+  // Leon's LE5 vs Snark at range: the attack card is committed face-down, so no view ever
+  // shows it; the batch's CARDS_REVEALED is the only place the parent is named.
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const fixture = require("./fixtures/combatStrike-1727-batches.json");
+  const batches = fixture.snarkRanged as { label: string; perSeat: Record<string, { view: PlayerView; events: GameEvent[] }> }[];
+  const i = batches.findIndex((b) => b.label === "commit-defense");
+
+  it.each(["p1", "p2", "p3"])("%s seat attributes UNLOAD! to LE5", (seat) => {
+    const s = advanceSubAttackChain(
+      EMPTY_SUB_ATTACK_CHAIN,
+      batches[i - 1].perSeat[seat].view,
+      batches[i].perSeat[seat].view,
+      batches[i].perSeat[seat].events
+    );
+    expect(s.parent).toBe("leon-s-kennedy/le5-submachine-gun#1");
+    expect(s.hits).toBe(1);
+  });
+});

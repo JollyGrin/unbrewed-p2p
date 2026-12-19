@@ -5508,6 +5508,9 @@ const LiveGame = ({
   // Live sub-attack chain (issue #596): the ref is the running value the next batch
   // advances from; the state copy is what the combat panel renders.
   const chainRef = useRef<SubAttackChainState>(EMPTY_SUB_ATTACK_CHAIN);
+  // The parent of the sub-attack on the panel, kept across the result linger (the chain
+  // state itself resets the moment the live combat is gone) — #1731.
+  const lastSubParentRef = useRef<string | null>(null);
   const [chain, setChain] = useState<SubAttackChainState>(EMPTY_SUB_ATTACK_CHAIN);
   // Last Keen Hearing reveal, kept for its panel (U3); folded per STATE batch in
   // useProSocket (lib/pro/revealedHand.ts), not from `snapshot`.
@@ -6987,10 +6990,14 @@ const LiveGame = ({
       : null;
   // Printed name of the synthetic card on the table (#1731): the parent card's
   // sub-attack name, never another deck's.
+  const panelSynthetic =
+    !!chainCombat?.attackerCard && isSubAttackInstance(chainCombat.attackerCard.instance);
+  if (!chainCombat || (chainCombat.attackerCard && !panelSynthetic)) lastSubParentRef.current = null;
+  else if (panelSynthetic && chain.parent) lastSubParentRef.current = chain.parent;
   const combatSubAttackName =
-    chainCombat?.attackerCard && isSubAttackInstance(chainCombat.attackerCard.instance)
+    chainCombat?.attackerCard && panelSynthetic
       ? subAttackDisplayName(
-          parentCardTitle(view.catalog, chain.parent),
+          parentCardTitle(view.catalog, chain.parent ?? lastSubParentRef.current),
           view.fighters.find((f) => f.id === chainCombat.attacker)?.name ?? null
         )
       : undefined;

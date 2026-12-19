@@ -25,7 +25,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CardDefId, CardInstanceId, CardMeta, GameEvent, PlayerView } from "./protocol";
 import { BATTLE_MAX_LEAD_MS, scheduleBeats, useBattleTimeline } from "./battleTimeline";
-import { announcedValue } from "./combatStrike";
+import { announcedValue, combatSegments } from "./combatStrike";
 
 export type CombatRole = "ATTACK" | "DEFENSE";
 
@@ -96,7 +96,7 @@ export function deriveValueBeats(
     // it, so the final value is the last one announced (#1745) — the same number the
     // frozen panel now shows. A live combat's own view value is already current.
     if (!next.combat && !(role === "DEFENSE" && combat?.additionalDefenseCard)) {
-      return announcedValue(role, events) ?? card.effectiveValue;
+      return announcedValue(role, combatSegments(events)[0], card.instance) ?? card.effectiveValue;
     }
     return card.effectiveValue;
   };

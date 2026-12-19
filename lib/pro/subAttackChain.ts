@@ -152,8 +152,21 @@ export function advanceSubAttackChain(
 
   if (initiated.length > 0) {
     const owner = ownerOf(view, initiated[0].attacker);
+    // A combat that revealed AND opened its sub-attack in this one batch (Leon's
+    // undefendable UNLOAD!) never shows its card in any view: the reveal event is the
+    // only place the parent is named (#1731). The last reveal before the first
+    // SUB_ATTACK_INITIATED is the combat that opened it.
+    const combatSeats = prevView?.combat ?? view.combat;
+    const revealedBy: Partial<Record<PlayerId, CardInstanceId>> = {};
+    for (const e of events) {
+      if (e.type === "SUB_ATTACK_INITIATED") break;
+      if (e.type !== "CARDS_REVEALED" || !combatSeats) continue;
+      if (!isSubAttackInstance(e.attackerCard)) revealedBy[combatSeats.attackerPlayer] = e.attackerCard;
+      if (e.defenderCard && !isSubAttackInstance(e.defenderCard)) revealedBy[combatSeats.defenderPlayer] = e.defenderCard;
+    }
     const parent =
-      prev.parent ?? (owner ? fresh[owner] ?? prev.candidates[owner] ?? null : null);
+      prev.parent ??
+      (owner ? revealedBy[owner] ?? fresh[owner] ?? prev.candidates[owner] ?? null : null);
     return { parent, hits: prev.hits + initiated.length, candidates };
   }
 

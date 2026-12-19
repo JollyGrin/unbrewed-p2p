@@ -8,6 +8,7 @@
 import { MutableRefObject, RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { FighterId, GameEvent, PlayerView, SpaceId } from "./protocol";
 import { diffFxEvents } from "./fxEvents";
+import { diffCombatStrike } from "./combatStrike";
 import { scaledCombatTiming } from "./combatTiming";
 import { sfx } from "./sfx";
 import { defendCueBeats } from "./defendCue";
@@ -197,7 +198,15 @@ export function useGameFx(
     // same clock the panel uses for them (combatStrike's queueFollowOns: one
     // lingerHoldMs per combat before it) — its arc, float, sound and K.O. wait with it.
     // `arcedCombats` is `arcConsumed` per later combat.
-    const combatDelayMs = (combat: number | undefined) => (combat ? combat * timing.lingerHoldMs : 0);
+    // The panel holds a later combat behind the first only when the first STRUCK in this
+    // batch (queueFollowOns): a first combat that resolved in an earlier batch leaves
+    // nothing to wait for.
+    const firstStruck = (() => {
+      const s = prevView ? diffCombatStrike(prevView, snapshot.view, snapshot.events ?? []) : null;
+      return !!s && !s.suppressStrike;
+    })();
+    const combatDelayMs = (combat: number | undefined) =>
+      combat ? (combat - (firstStruck ? 0 : 1)) * timing.lingerHoldMs : 0;
     const arcedCombats = new Set<number>();
     // Revive sequencing (see REVIVE_STEP_MS): when a fighter's damage beat is carried
     // by the arc, the revive waits for the landing; a K.O. after a revive waits for it;

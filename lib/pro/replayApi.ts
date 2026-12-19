@@ -29,10 +29,14 @@ const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     if (signal?.aborted) return reject(new Error("aborted"));
     const t = setTimeout(resolve, ms);
-    signal?.addEventListener("abort", () => {
-      clearTimeout(t);
-      reject(new Error("aborted"));
-    });
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(t);
+        reject(new Error("aborted"));
+      },
+      { once: true }
+    );
   });
 
 /**
@@ -66,7 +70,7 @@ export async function fetchReplayExpansion(
     } catch {
       return { ok: false, message: `Replay server returned a non-JSON response (HTTP ${res.status}).` };
     }
-    const busy = res.status === 503 && !body.ok && body.code === "BUSY";
+    const busy = res.status === 503 && !!body && !body.ok && body.code === "BUSY";
     if (!busy || attempt >= BUSY_RETRIES) break;
     try {
       await sleep(BUSY_RETRY_MS * (attempt + 1), opts.signal);

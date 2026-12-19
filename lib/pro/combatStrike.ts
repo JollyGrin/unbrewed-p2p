@@ -464,16 +464,26 @@ const effectiveValueFor = (
   return value;
 };
 
-/** The value the server last announced for a role in these events (VALUE_SET wins over an
- *  earlier VALUE_MODIFIED, in event order), or null when it announced none. This is how
- *  a frozen face learns about a modifier that landed in the very batch that ended its
- *  combat — `prev.combat` still carries the value from before it (#1745). */
-export const announcedValue = (role: "ATTACK" | "DEFENSE", events: GameEvent[]): number | null => {
-  let value: number | null = null;
-  for (const e of events) {
-    if (e.type === "VALUE_SET" && e.role === role) value = e.to;
-    else if (e.type === "VALUE_MODIFIED" && e.role === role) value = e.newEffective;
+/** The value the server announced for a role in these events (pass ONE combat's own
+ *  events — `combatSegments(events)[0]` for the first), or null when it announced none.
+ *  This is how a frozen face learns about a modifier that landed in the very batch that
+ *  ended its combat — `prev.combat` still carries the value from before it (#1745).
+ *  `COMBAT_VALUE_BREAKDOWN` is authoritative (the numbers the outcome was decided on, and
+ *  the only place a `setValue` override plus its deltas/boosts is already summed); with
+ *  none, the last `VALUE_MODIFIED.newEffective`. `VALUE_SET.to` is deliberately NOT read:
+ *  it is the override, not the card's effective value. */
+export const announcedValue = (
+  role: "ATTACK" | "DEFENSE",
+  events: GameEvent[],
+  instance?: CardInstanceId
+): number | null => {
+  const breakdown = events.find((e) => e.type === "COMBAT_VALUE_BREAKDOWN");
+  if (breakdown?.type === "COMBAT_VALUE_BREAKDOWN") {
+    const entry = role === "ATTACK" ? breakdown.attack : breakdown.defense.find((d) => d.card === instance);
+    if (entry && (role === "ATTACK" || instance)) return entry.total;
   }
+  let value: number | null = null;
+  for (const e of events) if (e.type === "VALUE_MODIFIED" && e.role === role) value = e.newEffective;
   return value;
 };
 
@@ -548,7 +558,7 @@ export function captureLingeringCombat(
   const refresh = (card: ViewCombatCard | null, live: ViewCombatCard | null, role: "ATTACK" | "DEFENSE") => {
     if (!card || card !== live) return card;
     if (role === "DEFENSE" && base.additionalDefenseCard) return card;
-    const announced = announcedValue(role, events);
+    const announced = announcedValue(role, events, card.instance);
     return announced === null ? card : { ...card, effectiveValue: announced };
   };
 

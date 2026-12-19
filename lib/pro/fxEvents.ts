@@ -169,6 +169,9 @@ export function diffFxEvents(
     }
   });
   let anyHpDrop = false;
+  // hp lost that belongs to NO later combat (the first combat's own hit, an effect, a
+  // revive): it keeps vetoing the first combat's BLOCKED exactly as before (#1729).
+  let ownHpDrop = false;
   for (const f of next.fighters) {
     const was = prevFighters.get(f.id);
     if (!was) continue;
@@ -181,6 +184,7 @@ export function diffFxEvents(
     // emptied the OLD dial (prev hp → 0), the revive, then — if it fell again — the K.O.
     if (isHeroRevive(was, f)) {
       anyHpDrop = true; // the blow landed — never read this batch as a block
+      ownHpDrop = true;
       if (was.hp > 0) {
         events.push({ type: "damage", fighter: f.id, space, amount: was.hp, mine, heroHit: true });
       }
@@ -200,7 +204,10 @@ export function diffFxEvents(
         rest -= amount;
       }
       const base = { type: "damage" as const, fighter: f.id, space, mine, heroHit: f.kind === "HERO" };
-      if (rest > 0) events.push({ ...base, amount: rest });
+      if (rest > 0) {
+        ownHpDrop = true;
+        events.push({ ...base, amount: rest });
+      }
       for (const hit of laterHits) events.push({ ...base, ...hit });
     } else if (f.hp > was.hp) {
       events.push({ type: "heal", fighter: f.id, space, amount: f.hp - was.hp, mine });
@@ -242,6 +249,9 @@ export function diffFxEvents(
         (dmg?.type === "COMBAT_DAMAGE" ? dmg.amount : 0) > 0 ||
         seg.some((e) => e.type === "DAMAGE_APPLIED" && e.source === "ATTACK" && e.amount > 0);
       if (dealt) return;
+      // The first combat keeps the old veto: an hp drop that is not a later combat's is
+      // an effect or its own hit, never a block.
+      if (i === 0 && ownHpDrop) return;
       const opener = seg.find(
         (e) =>
           e.type === "SUB_ATTACK_INITIATED" ||
@@ -250,7 +260,11 @@ export function diffFxEvents(
           e.type === "ATTACK_DECLARED"
       );
       const targetId =
-        opener && "target" in opener ? opener.target : next.combat?.target ?? prev.combat?.target ?? null;
+        opener && "target" in opener
+          ? opener.target
+          : i === 0
+          ? prev.combat?.target ?? next.combat?.target ?? null
+          : next.combat?.target ?? null;
       const target = targetId ? next.fighters.find((f) => f.id === targetId) : undefined;
       const outcome = (res?.type === "COMBAT_RESOLVED" ? res.outcome : null) ?? null;
       events.push({
