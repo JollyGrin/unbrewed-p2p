@@ -10,7 +10,7 @@
  * The one rule this component owns beyond layout: a collapsed dock must never
  * hide a decision the engine is waiting on. See `needsInput` below.
  */
-import { Fragment, ReactNode, RefObject, useEffect, useRef, useState } from "react";
+import { Fragment, ReactNode, Ref, RefObject, useEffect, useRef, useState } from "react";
 import { Box, Button, Flex, Kbd, Tag, Text, Tooltip } from "@chakra-ui/react";
 import { animate, motion, useDragControls, useMotionValue, useReducedMotion } from "framer-motion";
 import {
@@ -308,7 +308,7 @@ export interface ProDockProps {
    */
   mobileHandOpen?: boolean;
   /** portrait only: attached to the sheet element so the page can measure it */
-  mobileSheetRef?: RefObject<HTMLDivElement>;
+  mobileSheetRef?: Ref<HTMLDivElement>;
   /** portrait only: told whenever the sheet appears/disappears, so the page can
    *  re-fit the board into the space that is left */
   onMobileSheetShown?: (shown: boolean) => void;
@@ -705,6 +705,15 @@ export const ProDock = ({
   useEffect(() => {
     setPickedCard(null);
   }, [cardKey, sheetShown]);
+  // Issue #1738: on a phone, a decision this seat owes during a combat (a prompt
+  // such as SOULFIRE or an AFTER effect, or the attack / defense card to commit)
+  // comes FIRST in the sheet, above the combat panel. The panel is the context
+  // and the options are the question; under the panel the options sat below the
+  // sheet's fold on small phones, where only a scroll reached them. Leading with
+  // them needs no scroll at all, so nothing ever moves under a finger (#1748).
+  // Desktop keeps its order; its dock is tall enough and #1744 scrolls it.
+  const myPromptOpen = hasPrompt && !!view.prompt && view.prompt.player === view.you;
+  const decisionFirst = !!mobile && combatOpen && (myPromptOpen || cardGroups.length > 0);
   // "Don't defend" is the other answer to the defense-card question, so it lives
   // with the defense cards rather than at the bottom of the list.
   const declineDefense =
@@ -730,8 +739,11 @@ export const ProDock = ({
                 aria-label={`Pick: ${describe(choice.actions[0])}`}
                 aria-pressed={isPicked}
                 onClick={() => setPickedCard(isPicked ? null : choice.card)}
-                flex="0 0 auto"
-                w={narrow ? "4.75rem" : "7.25rem"}
+                // Phones shrink the cards to fit the row before they scroll it
+                // (#1738): at 360px three 7.25rem cards ran off the right edge.
+                flex={narrow ? "0 0 auto" : "0 1 7.25rem"}
+                w={narrow ? "4.75rem" : undefined}
+                minW={narrow ? undefined : "5.5rem"}
                 borderRadius="0.55rem"
                 outline={isPicked ? "3px solid" : "1px solid"}
                 outlineColor={isPicked ? "brand.accent" : "rgba(250, 235, 215, 0.2)"}
@@ -753,20 +765,21 @@ export const ProDock = ({
         <Flex
           direction="column"
           gap="0.35rem"
-          // The short landscape rail has no room to pin it over the cards.
-          position={narrow ? "static" : "sticky"}
+          // The short landscape rail has no room to pin it over the cards, and a
+          // picker that leads the sheet (#1738) has nothing above it to scroll past.
+          position={narrow || decisionFirst ? "static" : "sticky"}
           bottom={0}
           // Above the lifted (transformed) picked card, and opaque, so the card
           // scrolling under it never shows through the buttons.
           zIndex={3}
           py="0.35rem"
-          bg="#26142b"
-          boxShadow="0 -8px 12px -6px rgba(12, 4, 16, 0.8)"
+          bg={decisionFirst ? undefined : "#26142b"}
+          boxShadow={decisionFirst ? undefined : "0 -8px 12px -6px rgba(12, 4, 16, 0.8)"}
           // The sheet keeps bottom padding for the controls row, and sticky
           // stops above it: cover that strip too, or the cards scroll through
           // underneath the buttons.
           _after={
-            mobile === "portrait"
+            mobile === "portrait" && !decisionFirst
               ? { content: '""', position: "absolute", top: "100%", left: 0, right: 0, h: "4rem", bg: "#26142b" }
               : undefined
           }
@@ -1009,6 +1022,13 @@ export const ProDock = ({
     />
   );
 
+  const decisionEl = (
+    <>
+      {promptPanel}
+      {cardPickerEl}
+    </>
+  );
+
   const bodyScroll = (
     <Flex
       ref={promptOptions.scrollRef}
@@ -1092,6 +1112,7 @@ export const ProDock = ({
           {relocateHint}
         </Text>
       )}
+      {decisionFirst && decisionEl}
       {/* A decided combat shrinks to its result line on phones, so an
           after-combat question sits right under it instead of below the fold. */}
       {mobile && combatSummary && combatPanel ? (
@@ -1101,9 +1122,9 @@ export const ProDock = ({
       ) : (
         combatPanel
       )}
-      {promptPanel}
+      {!decisionFirst && promptPanel}
       {tilesEl}
-      {cardPickerEl}
+      {!decisionFirst && cardPickerEl}
       <Flex direction="column" gap="0.4rem">
         {/* The synthetic relocate-arm rows (see prop doc): they close the FIRST
             band — the maneuver band, per GROUP_ORDER — so they render right under

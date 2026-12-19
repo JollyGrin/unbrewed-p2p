@@ -20,7 +20,7 @@
  *     against), so the prerendered markup and the first client render agree
  *     and hydration stays quiet.
  */
-import { RefObject, useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 /**
  * Everything BELOW Chakra's `lg` (62em), where the dock stops reserving its
@@ -90,27 +90,26 @@ export const useProLayout = (): ProLayout => {
  * appears or the sheet force-expands around a combat — so measuring beats the
  * hardcoded 120/136 the desktop path still uses.
  */
-export const useElementHeight = (ref: RefObject<HTMLElement>, enabled: boolean): number => {
+export const useElementHeight = (el: HTMLElement | null, enabled: boolean): number => {
   const [height, setHeight] = useState(0);
 
-  const measure = useCallback(() => {
-    const el = ref.current;
-    setHeight(el ? el.getBoundingClientRect().height : 0);
-  }, [ref]);
-
+  // Keyed on the ELEMENT, not a ref object (issue #1738): the chrome it measures
+  // mounts late (the bottom controls only exist once a game is on) and swaps
+  // nodes (the full sheet becomes the slim pick bar). A ref read once when
+  // `enabled` flipped kept measuring nothing, or a detached node, so the board
+  // fit under the pill row and stayed shrunk after the sheet let go.
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || !el) {
       setHeight(0);
       return;
     }
-    const el = ref.current;
-    if (!el) return;
+    const measure = () => setHeight(el.getBoundingClientRect().height);
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [enabled, measure, ref]);
+  }, [enabled, el]);
 
   return height;
 };

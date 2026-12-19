@@ -243,17 +243,28 @@ describe("useZoomPan auto-focus on board picks (mobile step 1)", () => {
   // jsdom rects are all 0, so client coordinates equal container coordinates.
   const SMALL_PICKS = { left: 100, top: 100, right: 300, bottom: 300 };
 
-  it("zooms onto small picks, capped at the maximum zoom, centred in the viewport", () => {
+  it("zooms onto small picks, capped at the maximum zoom, without leaving empty table in view", () => {
     render(<FocusHarness box={SMALL_PICKS} pick={20} />);
 
     act(() => screen.getByText("focus").click());
 
     const { tx, ty, scale } = readTransform();
     expect(scale).toBeCloseTo(ZOOM_MAX, 3);
-    // box centre (200,200) lands on the viewport centre (800,500)
-    // (fit is scale 1, tx 0, ty 50 — see the first fit test)
-    expect(tx).toBeCloseTo(800 + ZOOM_MAX * (0 - 200), 1);
-    expect(ty).toBeCloseTo(500 + ZOOM_MAX * (50 - 200), 1);
+    // Centring the box centre (200,200) on the viewport centre (800,500) would put
+    // the board's top-left corner at (200, 50) and show bare table above and left
+    // of it (fit is scale 1, tx 0, ty 50 — see the first fit test). #1738: the
+    // board slides to the viewport's edge instead…
+    expect(tx).toBeCloseTo(0, 1);
+    expect(ty).toBeCloseTo(0, 1);
+    // …and the picks are still on screen: (100..300, 100..300) at scale 1 with ty 50.
+    const left = tx + ZOOM_MAX * (100 - 0);
+    const right = tx + ZOOM_MAX * (300 - 0);
+    const top = ty + ZOOM_MAX * (100 - 50);
+    const bottom = ty + ZOOM_MAX * (300 - 50);
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(right).toBeLessThanOrEqual(VIEWPORT.w);
+    expect(top).toBeGreaterThanOrEqual(0);
+    expect(bottom).toBeLessThanOrEqual(VIEWPORT.h);
   });
 
   it("returns to the resting fit when the picks are released", () => {

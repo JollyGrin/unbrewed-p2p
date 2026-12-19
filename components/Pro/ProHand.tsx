@@ -133,6 +133,9 @@ export const ProHand = ({
         {playable && (
           <Tag
             position="absolute"
+            // Above the card's own art, which is positioned too: in the drawer's
+            // wrap layout the tag sits ON the card and was painted under it (#1738).
+            zIndex={1}
             bottom={wrap ? "0.3rem" : "-0.5rem"}
             left="50%"
             transform="translateX(-50%)"

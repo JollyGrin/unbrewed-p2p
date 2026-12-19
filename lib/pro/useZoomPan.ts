@@ -408,6 +408,12 @@ export function useZoomPan(
           fitScaleRef.current,
           Math.min(ZOOM_MAX, (current.scale * FOCUS_MAX_PICK_PX) / Math.max(capPx, 1))
         ),
+        // The board's on-screen size at scale 1, so the focus never leaves a band
+        // of empty table between the board and the chrome (#1738).
+        content: {
+          width: rotated ? f.offsetHeight : f.offsetWidth,
+          height: rotated ? f.offsetWidth : f.offsetHeight,
+        },
       });
       setEased(true);
       setState((prev) => (same(prev, next) ? prev : next));

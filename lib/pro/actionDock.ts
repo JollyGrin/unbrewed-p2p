@@ -1,4 +1,4 @@
-import { Action, CardInstanceId, CardMeta, FighterId, ProMapItem, SpaceId } from "./protocol";
+import { Action, CardInstanceId, CardMeta, FighterId, PlayerId, ProMapItem, SpaceId } from "./protocol";
 import { itemEffectText } from "./itemInfo";
 import { spaceLabel } from "./spaceLabel";
 
@@ -323,3 +323,27 @@ export const cardAffordances = (
       a.type === "COMMIT_ATTACK_CARD" && a.faceUp ? `${withItem} (face up)` : withItem;
     return [{ action: a, label }];
   });
+
+/**
+ * Hand affordances that ANSWER the open prompt (issue #1738): a prompt whose
+ * options name cards in your hand ("choose a card to discard", a tutor's pick)
+ * opens the phone's hand drawer over the question. A prompt answer carries an
+ * option id, not a `card`, so `cardAffordances` never mapped it and a tap on the
+ * offered card in the drawer did nothing. Here each offered card gets one
+ * "Choose" entry that sends the same RESPOND_PROMPT the prompt's own card face
+ * sends. Only for the seat the prompt asks; empty otherwise.
+ */
+export const promptCardAffordances = (
+  prompt: { promptId: string; player: PlayerId } | null,
+  you: PlayerId,
+  options: readonly { id: string; instance: CardInstanceId }[],
+  instance: CardInstanceId
+): CardAffordance[] =>
+  prompt && prompt.player === you
+    ? options
+        .filter((o) => o.instance === instance)
+        .map((o) => ({
+          action: { type: "RESPOND_PROMPT", player: you, promptId: prompt.promptId, optionId: o.id },
+          label: "Choose",
+        }))
+    : [];

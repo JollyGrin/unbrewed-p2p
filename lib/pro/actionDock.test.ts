@@ -1,5 +1,6 @@
 import {
   cardAffordances,
+  promptCardAffordances,
   describeAction,
   dockGroup,
   dockRows,
@@ -424,5 +425,33 @@ describe("actionDock — an unknown action type is still a label (#1693)", () =>
   it("an unknown type lands in the 'other' band and still gets a row", () => {
     expect(dockGroup(future)).toBe("other");
     expect(dockRows([future]).map((r) => r.action)).toEqual([future]);
+  });
+});
+
+// Issue #1738: the phone's hand drawer opens over a prompt that offers cards in
+// your hand, so those cards must answer it.
+describe("promptCardAffordances", () => {
+  const prompt = { promptId: "p16", player: "p2" as const };
+  const options = [
+    { id: "keaton/deadpan#3", instance: "keaton/deadpan#3" },
+    { id: "keaton/writer#1", instance: "keaton/writer#1" },
+  ];
+
+  it("gives an offered card one Choose that answers the prompt with its option", () => {
+    expect(promptCardAffordances(prompt, "p2", options, "keaton/deadpan#3")).toEqual([
+      {
+        action: { type: "RESPOND_PROMPT", player: "p2", promptId: "p16", optionId: "keaton/deadpan#3" },
+        label: "Choose",
+      },
+    ]);
+  });
+
+  it("gives a card the prompt does not offer nothing", () => {
+    expect(promptCardAffordances(prompt, "p2", options, "keaton/stone-face#1")).toEqual([]);
+  });
+
+  it("gives nothing to a seat the prompt is not asking, or with no prompt", () => {
+    expect(promptCardAffordances(prompt, "p1", options, "keaton/deadpan#3")).toEqual([]);
+    expect(promptCardAffordances(null, "p2", options, "keaton/deadpan#3")).toEqual([]);
   });
 });
