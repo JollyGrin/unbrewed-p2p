@@ -6,6 +6,12 @@ gameserver/unbrewed-server
 
 # dependencies
 /node_modules
+
+# package-lock.json is the only lockfile (issue #1740). The Pages workflow
+# fails if one of these is at the repo root.
+/yarn.lock
+/pnpm-lock.yaml
+/npm-shrinkwrap.json
 /.pnp
 .pnp.js
 
