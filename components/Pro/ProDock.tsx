@@ -41,6 +41,7 @@ import { TableHudDock } from "@/components/Pro/Table/Hud/TableHudDock";
 import { useDockLayout } from "@/lib/pro/useDockLayout";
 import { isNewCombat } from "@/lib/pro/combatInstance";
 import { promptKeyOf } from "@/lib/pro/promptKey";
+import { useUndoTapGuard } from "@/lib/pro/useUndoTapGuard";
 import { usePromptOptionsInView } from "@/lib/pro/promptOptionsInView";
 import type { RematchNegotiation } from "@/components/Pro/RematchOfferPanel";
 import { ProPostGame, ProPostGameContext, PANEL_SURFACE } from "@/components/Pro/ProPostGame";
@@ -428,6 +429,10 @@ export const ProDock = ({
   // The endgame counts whether or not anybody won: a no-winner GAME_OVER is a
   // result too (p2p #1397), and the post-game panel is what shows it.
   const gameOver = isGameOver(view);
+  // Undo sits where the prompt panel was a moment ago: a double tap on an option must
+  // not land on it (#1745).
+  const undoShown = view.phase === "PLAY" && !view.winner && !!view.canUndo;
+  const guardedUndo = useUndoTapGuard(hasPrompt, undoShown, onUndo);
   const needsInput = hasPrompt || !!combatPanel || gameOver || legalActionCount > 0;
   const collapsed = layout.collapsed && !needsInput;
 
@@ -1265,7 +1270,7 @@ export const ProDock = ({
           colorScheme="yellow"
           variant="outline"
           isDisabled={undoPending}
-          onClick={onUndo}
+          onClick={guardedUndo}
         >
           {undoPending ? "Undo requested…" : "Undo last action"}
         </Button>
@@ -1367,7 +1372,7 @@ export const ProDock = ({
     const onControl = (id: HexId) => {
       if (id === "primary" && primary) tapOnce(primary);
       else if (id === "more") setSheetOpen(true);
-      else if (id === "undo") onUndo();
+      else if (id === "undo") guardedUndo();
       else if (id === "end-move") stepping?.onEnd();
       else if (id === "cancel-move") stepping?.onCancel();
       else if (id === "open-sheet") {

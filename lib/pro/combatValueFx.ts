@@ -25,6 +25,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CardDefId, CardInstanceId, CardMeta, GameEvent, PlayerView } from "./protocol";
 import { BATTLE_MAX_LEAD_MS, scheduleBeats, useBattleTimeline } from "./battleTimeline";
+import { announcedValue } from "./combatStrike";
 
 export type CombatRole = "ATTACK" | "DEFENSE";
 
@@ -90,7 +91,14 @@ export function deriveValueBeats(
   const combat = next.combat ?? prev.combat ?? null;
   const finalValueOf = (role: CombatRole): number | null => {
     const card = role === "ATTACK" ? combat?.attackerCard : combat?.defenderCard;
-    return card ? card.effectiveValue : null;
+    if (!card) return null;
+    // The combat ended in this batch: `prev.combat` predates the modifiers announced in
+    // it, so the final value is the last one announced (#1745) — the same number the
+    // frozen panel now shows. A live combat's own view value is already current.
+    if (!next.combat && !(role === "DEFENSE" && combat?.additionalDefenseCard)) {
+      return announcedValue(role, events) ?? card.effectiveValue;
+    }
+    return card.effectiveValue;
   };
 
   // Build chips in event order, pairing a CARD_BOOSTED with the next VALUE_MODIFIED

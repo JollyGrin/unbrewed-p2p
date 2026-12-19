@@ -114,7 +114,9 @@ export function diffCombatCallouts(
   }
 
   // 2. DEFEND! — the moment the combat asks YOU to commit a defense.
-  if (mustDefend(next) && !mustDefend(prev)) out.push({ kind: "defend" });
+  //    Never once the game is decided: the winner screen owns the board then, and a
+  //    banner slammed over its result panel is noise (#1731).
+  if (!next.winner && mustDefend(next) && !mustDefend(prev)) out.push({ kind: "defend" });
 
   // 3. Scheme card-reveal — float the source card center-screen with the plain
   //    look. Dedup identical sources within the batch so a doubled event isn't
@@ -225,6 +227,10 @@ export function useCombatCallouts<S extends { view: PlayerView; events: GameEven
     if (!snapshot) return;
     const prev = prevViewRef.current;
     prevViewRef.current = snapshot.view;
+    // The game just ended: a DEFEND! banner already in flight must not linger over
+    // the winner screen's result panel (#1731). Other beats (the last reveal, cancel)
+    // are about the result and finish on their own timers.
+    if (snapshot.view.winner) setItems((cur) => (cur.some((i) => i.kind === "defend") ? cur.filter((i) => i.kind !== "defend") : cur));
     let callouts = diffCombatCallouts(prev, snapshot.view, snapshot.events);
     // A batch whose own UI already shows the revealed cards (The Funny One!'s hand
     // picker, issue #1706) loses its card callouts AT THE SOURCE: dropped before

@@ -464,6 +464,19 @@ const effectiveValueFor = (
   return value;
 };
 
+/** The value the server last announced for a role in these events (VALUE_SET wins over an
+ *  earlier VALUE_MODIFIED, in event order), or null when it announced none. This is how
+ *  a frozen face learns about a modifier that landed in the very batch that ended its
+ *  combat — `prev.combat` still carries the value from before it (#1745). */
+export const announcedValue = (role: "ATTACK" | "DEFENSE", events: GameEvent[]): number | null => {
+  let value: number | null = null;
+  for (const e of events) {
+    if (e.type === "VALUE_SET" && e.role === role) value = e.to;
+    else if (e.type === "VALUE_MODIFIED" && e.role === role) value = e.newEffective;
+  }
+  return value;
+};
+
 /** Reconstruct the ViewCombatCard for a face that was revealed by EVENT in the same
  *  batch that ended the combat — the live view never got to publish it. */
 const faceFromEvents = (
@@ -527,10 +540,22 @@ export function captureLingeringCombat(
       ? faceFromEvents(soloDefense, "DEFENSE", events, catalog)
       : null);
 
+  // A modifier announced in the batch that ENDED the combat (SOULFIRE +2, Bob's Advice)
+  // never reached `prev.combat`: refresh the faces the live view carried so the frozen
+  // result shows the value the outcome was decided on, not the one before the modifier
+  // (#1745). Faces rebuilt from events above already read these events. Defence is only
+  // refreshed for a single defense card — with an additional one the role is ambiguous.
+  const refresh = (card: ViewCombatCard | null, live: ViewCombatCard | null, role: "ATTACK" | "DEFENSE") => {
+    if (!card || card !== live) return card;
+    if (role === "DEFENSE" && base.additionalDefenseCard) return card;
+    const announced = announcedValue(role, events);
+    return announced === null ? card : { ...card, effectiveValue: announced };
+  };
+
   return {
     ...base,
-    attackerCard,
-    defenderCard,
+    attackerCard: refresh(attackerCard, base.attackerCard, "ATTACK"),
+    defenderCard: refresh(defenderCard, base.defenderCard, "DEFENSE"),
     stage: "CLEANUP",
     outcome: strike?.outcome ?? base.outcome,
     attackDamageDealt: strike ? strike.damage : base.attackDamageDealt,

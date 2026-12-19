@@ -21,6 +21,20 @@ export type ReplayFetchResult =
   // title their toast differently for it.
   | { ok: false; message: string; code?: ReplayErrorCode };
 
+/** How many times a 503 BUSY answer is retried, and the first wait (it grows per try). */
+export const BUSY_RETRIES = 3;
+export const BUSY_RETRY_MS = 1500;
+
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(new Error("aborted"));
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => {
+      clearTimeout(t);
+      reject(new Error("aborted"));
+    });
+  });
+
 /**
  * POST a bundle to `/replay`. Returns the expansion on success, or a
  * human-readable message on any failure (typed server rejection, network error,
@@ -32,21 +46,33 @@ export async function fetchReplayExpansion(
 ): Promise<ReplayFetchResult> {
   const url = `${replayHttpBase(opts.wsUrl)}/replay`;
   let res: Response;
-  try {
-    res = await fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(bundle),
-      signal: opts.signal,
-    });
-  } catch (e) {
-    return { ok: false, message: `Could not reach the replay server (${(e as Error).message}). Is it running?` };
-  }
   let body: ReplayResponse | null = null;
-  try {
-    body = (await res.json()) as ReplayResponse;
-  } catch {
-    return { ok: false, message: `Replay server returned a non-JSON response (HTTP ${res.status}).` };
+  // The server expands one replay at a time and answers a second with 503 BUSY
+  // (engine #1110): wait a few seconds and ask again instead of failing the first
+  // time two replays overlap (#1731).
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(bundle),
+        signal: opts.signal,
+      });
+    } catch (e) {
+      return { ok: false, message: `Could not reach the replay server (${(e as Error).message}). Is it running?` };
+    }
+    try {
+      body = (await res.json()) as ReplayResponse;
+    } catch {
+      return { ok: false, message: `Replay server returned a non-JSON response (HTTP ${res.status}).` };
+    }
+    const busy = res.status === 503 && !body.ok && body.code === "BUSY";
+    if (!busy || attempt >= BUSY_RETRIES) break;
+    try {
+      await sleep(BUSY_RETRY_MS * (attempt + 1), opts.signal);
+    } catch {
+      return { ok: false, message: "Replay request cancelled." };
+    }
   }
   if (body && body.ok) return { ok: true, expansion: body };
   return {

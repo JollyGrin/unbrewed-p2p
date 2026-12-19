@@ -251,6 +251,30 @@ describe("captureLingeringCombat", () => {
     expect(frozen?.attackerCard?.instance).toBe("king-kong/clobber#1");
   });
 
+  // #1745: SOULFIRE +2 / Bob's Advice arrive in the batch that also ends the combat, so
+  // `prev.combat` still carries the pre-modifier number. The frozen result must show the
+  // value the outcome was decided on.
+  it("shows the value a same-batch modifier announced, not the pre-modifier one", () => {
+    const prev = view({
+      combat: combat({
+        attackerCard: card("king-kong/clobber#1", { effectiveValue: 3 }),
+        defenderCard: card("baba-yaga/dodge#1", { role: "DEFENSE", effectiveValue: 2 }),
+      }),
+    });
+    const events: GameEvent[] = [
+      { type: "VALUE_MODIFIED", role: "DEFENSE", delta: 2, newEffective: 4 },
+      { type: "COMBAT_RESOLVED", outcome: "DEFENDER_WON" },
+      { type: "COMBAT_ENDED" },
+    ];
+    const frozen = captureLingeringCombat(
+      prev,
+      { key: "k", variant: "blocked", damage: 0, outcome: "DEFENDER_WON", suppressStrike: false },
+      events
+    );
+    expect(frozen?.defenderCard?.effectiveValue).toBe(4);
+    expect(frozen?.attackerCard?.effectiveValue).toBe(3); // untouched side
+  });
+
   it("returns null when there is no live combat to freeze", () => {
     const prev = view({ combat: null });
     expect(

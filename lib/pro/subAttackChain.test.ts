@@ -18,6 +18,7 @@ import {
   isSubAttackInstance,
   parentCardTitle,
   subAttackChainProgress,
+  subAttackDisplayName,
 } from "./subAttackChain";
 import { CardMeta, GameEvent, PlayerView, ViewCombat, ViewFighter } from "./protocol";
 
@@ -239,5 +240,38 @@ describe("SUB_ATTACK_CHAINS registry", () => {
     expect(e).toBeDefined();
     expect(e!.title).toBe("Hokuto: Hundred-Fist Rush");
     expect(e!.max).toBe(3);
+  });
+});
+
+describe("subAttackDisplayName (#1731: every shipped sub-attack wears its own printed name)", () => {
+  // Every shipped deck whose card opens a `subAttack` (engine data/heroes/*.rules.ts
+  // at origin/main 246d2008), by the parent card's verbatim title.
+  const SHIPPED: [hero: string, parent: string, label: string][] = [
+    ["general-grievous", "Fire, you fools!", "Blast 'em!"],
+    ["leon-s-kennedy", "LE5 - submachine Gun", "UNLOAD!"],
+    ["harry-dresden", "FN P-90", "COVER FIRE"],
+    ["batman", "The Dark Knight", "CRITICAL STRIKE"],
+    ["cecil-palmer", "Plastic bags", "FERAL DOGS"],
+    ["kenshiro", "Hokuto: Hundred-Fist Rush", "Hundred-Fist Rush"],
+  ];
+
+  it.each(SHIPPED)("%s: %s is labelled %s", (_hero, parent, label) => {
+    expect(subAttackDisplayName(parent)).toBe(label);
+  });
+
+  it("only General Grievous's card is labelled Blast 'em!", () => {
+    const blast = SHIPPED.filter(([, , label]) => label === "Blast 'em!");
+    expect(blast.map(([hero]) => hero)).toEqual(["general-grievous"]);
+  });
+
+  it("is neutral when the parent is unknown, and keeps the B1 droid fallback", () => {
+    expect(subAttackDisplayName(null)).toBe("Bonus attack");
+    expect(subAttackDisplayName("Some Other Card")).toBe("Bonus attack");
+    expect(subAttackDisplayName(null, "Leon S. Kennedy")).toBe("Bonus attack");
+    expect(subAttackDisplayName(null, "B1 Battle Droid (1)")).toBe("Blast 'em!");
+  });
+
+  it("matches titles case-insensitively, like the chain registry", () => {
+    expect(subAttackDisplayName("  le5 - SUBMACHINE gun ")).toBe("UNLOAD!");
   });
 });

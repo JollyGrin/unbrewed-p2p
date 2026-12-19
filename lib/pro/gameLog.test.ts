@@ -311,6 +311,33 @@ describe("enrichLines", () => {
       expect(out).toEqual([{ text: "Attack value 3 → 5 (+2)", who: "game" }]);
     });
 
+    it("VALUE_MODIFIED names the card behind the change: the latest EFFECT_RESOLVING marker (#1745)", () => {
+      const out = enrichLines(
+        [],
+        [
+          { type: "EFFECT_RESOLVING", source: "a/old#1", window: "DURING", player: "p1" },
+          { type: "EFFECT_RESOLVING", source: "a/bobs-advice#1", window: "DURING", player: "p1" },
+          { type: "VALUE_MODIFIED", role: "DEFENSE", delta: 2, newEffective: 4 },
+        ],
+        ctx()
+      );
+      expect(out).toEqual([
+        { text: "Defense value 2 → 4 (+2, bobs-advice)", who: "game", cards: ["a/bobs-advice#1"] },
+      ]);
+    });
+
+    it("VALUE_MODIFIED stays unattributed with no marker, or a hidden / earlier-batch source", () => {
+      const out = enrichLines(
+        [],
+        [
+          { type: "EFFECT_RESOLVING", source: "(hidden)", window: "DURING", player: "p2" },
+          { type: "VALUE_MODIFIED", role: "ATTACK", delta: -1, newEffective: 2 },
+        ],
+        ctx()
+      );
+      expect(out).toEqual([{ text: "Attack value 3 → 2 (-1)", who: "game" }]);
+    });
+
     it("VALUE_SET renders 'Defense value set to N' with a locked marker", () => {
       const out = enrichLines([], [{ type: "VALUE_SET", role: "DEFENSE", to: 4, locked: true }], ctx());
       expect(out).toEqual([{ text: "Defense value set to 4 (locked)", who: "game" }]);

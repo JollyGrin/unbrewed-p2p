@@ -895,7 +895,20 @@ export function enrichLines(
       case "VALUE_MODIFIED": {
         const label = e.role === "ATTACK" ? "Attack" : "Defense";
         const sign = e.delta > 0 ? "+" : "";
-        added.push({ text: `${label} value ${e.newEffective - e.delta} → ${e.newEffective} (${sign}${e.delta})`, who: "game" });
+        // Name where the change came from (#1745): VALUE_MODIFIED carries no source of
+        // its own, but the EFFECT_RESOLVING marker is positional — everything after it
+        // belongs to its `source` until the next marker — so the latest marker before
+        // this event is the card / ability behind the number. No new engine field.
+        const marker = events
+          .slice(0, i)
+          .reverse()
+          .find((x) => x.type === "EFFECT_RESOLVING");
+        const by = marker?.type === "EFFECT_RESOLVING" && marker.source !== HIDDEN_SOURCE ? marker.source : null;
+        added.push({
+          text: `${label} value ${e.newEffective - e.delta} → ${e.newEffective} (${sign}${e.delta}${by ? `, ${ctx.label(by)}` : ""})`,
+          who: "game",
+          cards: by ? sourceCards(by) : undefined,
+        });
         break;
       }
       case "VALUE_SET": {

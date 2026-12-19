@@ -218,3 +218,42 @@ export function subAttackChainProgress(
   const label = parentTitle?.trim() || "Bonus attack";
   return { label, hit, max: null, text: `${label} — chain hit ${hit}` };
 }
+
+/**
+ * The printed NAME of the sub-attack a card opens, keyed by the parent card's verbatim
+ * title (same matching as the chain registry). The protocol carries no name for the
+ * synthetic card, so the panel looks it up here. Every shipped deck whose card text
+ * opens a `subAttack` is listed; Kenshiro's chain is named by SUB_ATTACK_CHAINS.
+ * Anything not listed (an unknown or unrecovered parent) reads as the neutral
+ * "Bonus attack" — never another deck's name.
+ */
+export const SUB_ATTACK_NAMES: { title: string; heroes: string[]; name: string }[] = [
+  { title: "Fire, you fools!", heroes: ["general-grievous"], name: "Blast 'em!" },
+  { title: "LE5 - submachine Gun", heroes: ["leon-s-kennedy"], name: "UNLOAD!" },
+  { title: "FN P-90", heroes: ["harry-dresden"], name: "COVER FIRE" },
+  { title: "The Dark Knight", heroes: ["batman"], name: "CRITICAL STRIKE" },
+  { title: "Plastic bags", heroes: ["cecil-palmer"], name: "FERAL DOGS" },
+];
+
+/** Shown when no printed name is known. */
+export const NEUTRAL_SUB_ATTACK_NAME = "Bonus attack";
+
+/**
+ * Display label for the synthetic sub-attack card on the combat panel. A registered
+ * chain card keeps its chain label; otherwise the parent's printed sub-attack name;
+ * otherwise (parent unrecovered) a B1 Battle Droid attacker is Grievous's "Blast 'em!"
+ * and everything else is the neutral "Bonus attack".
+ */
+export function subAttackDisplayName(
+  parentTitle: string | null,
+  attackerName: string | null = null
+): string {
+  const chain = chainEntryFor(parentTitle);
+  if (chain) return chain.label;
+  const named = parentTitle
+    ? SUB_ATTACK_NAMES.find((e) => norm(e.title) === norm(parentTitle))
+    : null;
+  if (named) return named.name;
+  if (!parentTitle && attackerName?.includes("B1 Battle Droid")) return "Blast 'em!";
+  return NEUTRAL_SUB_ATTACK_NAME;
+}

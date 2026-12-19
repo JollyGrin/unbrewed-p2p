@@ -14,6 +14,7 @@ import { isNoWinner } from "./combatOutcome";
 import { faceUpCommitter, isFaceUpPreRevealAttack, withFaceUpCommit } from "./faceUpCommit";
 import { mustDefend } from "./defenseTurn";
 import { trackCompletionOf } from "./pileTracks";
+import { combatSegments } from "./combatStrike";
 
 export type FxEvent =
   /** combat card(s) flipped face-up — count 2 means attack+defense revealed together */
@@ -21,15 +22,20 @@ export type FxEvent =
   /** a face-down commit hit the table (own play confirmed, or opponent committed) */
   | { type: "commit" }
   | { type: "draw" }
-  | { type: "damage"; fighter: FighterId; space: SpaceId | null; amount: number; mine: boolean; heroHit: boolean }
+  /** `combat` (#1729): the 1-based index, within its batch, of a LATER combat the hit
+   *  belongs to (a same-batch bonus attack such as Leon's UNLOAD!). Absent for the
+   *  batch's first combat and for every non-combat hit; the player plays a later
+   *  combat's beat after the earlier ones, so its arc / float / sound are delayed to
+   *  match (useGameFx). Same for `blocked` and `defeated`. */
+  | { type: "damage"; fighter: FighterId; space: SpaceId | null; amount: number; mine: boolean; heroHit: boolean; combat?: number }
   | { type: "heal"; fighter: FighterId; space: SpaceId | null; amount: number; mine: boolean }
   /** combat resolved with zero damage dealt. `noWinner` splits the two very
    *  different reasons that happens: normally the DEFENSE HELD (a block), but a
    *  ternary `UNKNOWN` outcome (the Doppelgänger, engine #303) is nobody holding
    *  anything — the values simply matched. The board callout says which; the beat
    *  and its neutral steel colour are shared. */
-  | { type: "blocked"; space: SpaceId | null; noWinner: boolean }
-  | { type: "defeated"; fighter: FighterId; space: SpaceId | null; mine: boolean }
+  | { type: "blocked"; space: SpaceId | null; noWinner: boolean; combat?: number }
+  | { type: "defeated"; fighter: FighterId; space: SpaceId | null; mine: boolean; combat?: number }
   /** a HERO's defeat was REPLACED by a revive (William Afton → Springtrap, engine
    *  #1018): the same fighter, renamed, on a new dial in the same space. Its own beat —
    *  never the K.O. for the first form. The batch's hp numbers would compare the old
@@ -143,6 +149,25 @@ export function diffFxEvents(
   // DAMAGE_APPLIED — their hp drop is not combat damage, so skip the phantom
   // number and don't let it count as "damage this snapshot" (issue #212).
   const swept = sweptFighters(gameEvents);
+  // A batch can hold more than one combat (#1729): the first ends and a bonus attack
+  // opens and resolves behind it (Leon's undefendable UNLOAD!, COVER FIRE). The hp
+  // diff is batch-wide, so a later combat's attack damage is split back out here by
+  // the engine's per-combat DAMAGE_APPLIED / FIGHTER_DEFEATED events, using the same
+  // segmentation the panel's beats use (combatSegments). One combat → `later` stays
+  // empty and nothing below changes.
+  const segments = combatSegments(gameEvents);
+  const later = new Map<FighterId, { combat: number; amount: number }[]>();
+  const defeatedIn = new Map<FighterId, number>();
+  segments.forEach((seg, i) => {
+    if (i === 0) return;
+    for (const e of seg) {
+      if (e.type === "DAMAGE_APPLIED" && e.source === "ATTACK" && e.amount > 0) {
+        later.set(e.fighter, [...(later.get(e.fighter) ?? []), { combat: i, amount: e.amount }]);
+      } else if (e.type === "FIGHTER_DEFEATED") {
+        defeatedIn.set(e.fighter, i);
+      }
+    }
+  });
   let anyHpDrop = false;
   for (const f of next.fighters) {
     const was = prevFighters.get(f.id);
@@ -165,19 +190,24 @@ export function diffFxEvents(
     }
     if (f.hp < was.hp && !swept.has(f.id)) {
       anyHpDrop = true;
-      events.push({
-        type: "damage",
-        fighter: f.id,
-        space,
-        amount: was.hp - f.hp,
-        mine,
-        heroHit: f.kind === "HERO",
-      });
+      // The part of the drop that belongs to a later combat is its own beat.
+      const total = was.hp - f.hp;
+      let rest = total;
+      const laterHits: { combat: number; amount: number }[] = [];
+      for (const hit of later.get(f.id) ?? []) {
+        const amount = Math.min(hit.amount, rest);
+        if (amount > 0) laterHits.push({ combat: hit.combat, amount });
+        rest -= amount;
+      }
+      const base = { type: "damage" as const, fighter: f.id, space, mine, heroHit: f.kind === "HERO" };
+      if (rest > 0) events.push({ ...base, amount: rest });
+      for (const hit of laterHits) events.push({ ...base, ...hit });
     } else if (f.hp > was.hp) {
       events.push({ type: "heal", fighter: f.id, space, amount: f.hp - was.hp, mine });
     }
     if (f.defeated && !was.defeated) {
-      events.push({ type: "defeated", fighter: f.id, space, mine });
+      const combat = defeatedIn.get(f.id);
+      events.push({ type: "defeated", fighter: f.id, space, mine, ...(combat ? { combat } : {}) });
     }
   }
 
@@ -201,7 +231,36 @@ export function diffFxEvents(
   const resolvedThisBatch = !!resolvedEvent || !!damageEvent || resolvedByView;
   const netDamage =
     damageEvent?.type === "COMBAT_DAMAGE" ? damageEvent.amount : next.combat?.attackDamageDealt ?? 0;
-  if (resolvedThisBatch && netDamage === 0 && !anyHpDrop) {
+  if (segments.length > 1) {
+    // One verdict per combat (#1729): a later combat's block is its own beat, and the
+    // first combat's block is no longer hidden by the later combat's hp drop.
+    segments.forEach((seg, i) => {
+      if (!seg.some((e) => e.type === "COMBAT_RESOLVED" || e.type === "COMBAT_DAMAGE")) return;
+      const dmg = seg.find((e) => e.type === "COMBAT_DAMAGE");
+      const res = seg.find((e) => e.type === "COMBAT_RESOLVED");
+      const dealt =
+        (dmg?.type === "COMBAT_DAMAGE" ? dmg.amount : 0) > 0 ||
+        seg.some((e) => e.type === "DAMAGE_APPLIED" && e.source === "ATTACK" && e.amount > 0);
+      if (dealt) return;
+      const opener = seg.find(
+        (e) =>
+          e.type === "SUB_ATTACK_INITIATED" ||
+          e.type === "BONUS_ATTACK_STARTED" ||
+          e.type === "EFFECT_ATTACK_INITIATED" ||
+          e.type === "ATTACK_DECLARED"
+      );
+      const targetId =
+        opener && "target" in opener ? opener.target : next.combat?.target ?? prev.combat?.target ?? null;
+      const target = targetId ? next.fighters.find((f) => f.id === targetId) : undefined;
+      const outcome = (res?.type === "COMBAT_RESOLVED" ? res.outcome : null) ?? null;
+      events.push({
+        type: "blocked",
+        space: target?.space ?? null,
+        noWinner: isNoWinner(outcome),
+        ...(i > 0 ? { combat: i } : {}),
+      });
+    });
+  } else if (resolvedThisBatch && netDamage === 0 && !anyHpDrop) {
     const targetId = next.combat?.target ?? prev.combat?.target ?? null;
     const target = targetId ? next.fighters.find((f) => f.id === targetId) : undefined;
     // Prefer the event's outcome (authoritative, and the only source when the combat

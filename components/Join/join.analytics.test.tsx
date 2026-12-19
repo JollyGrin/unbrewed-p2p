@@ -95,6 +95,11 @@ describe("/join — lobby analytics", () => {
     await waitFor(() => expect(mockGet).toHaveBeenCalled());
     await screen.findByText("Jump into the game");
     expect(push).not.toHaveBeenCalled();
-    expect(track).not.toHaveBeenCalled();
+    // `join_link_opened` is the page-load event: trackEntryOnce sends it a frame
+    // after mount, so under load a previous test's still-pending one lands in this
+    // test's window (#1731). It is not what this test is about; the relay-gated
+    // events are, and none of them may go out.
+    const sentEvents = track.mock.calls.map(([event]) => event);
+    expect(sentEvents.filter((event) => event !== "join_link_opened")).toEqual([]);
   });
 });
