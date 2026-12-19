@@ -119,6 +119,12 @@ export function rebaseBox(box: ScreenBox, measured: FrameRect, target: FrameRect
  * The view transform that centres `box` (screen px) in the free area and scales
  * it to fill, keeping `padding` px of margin, with the resulting scale clamped
  * to [minScale, maxScale].
+ *
+ * With `content` (the board's on-screen size at scale 1), the result is then slid
+ * so the board never leaves a band of empty table inside the free area (#1738):
+ * an axis where the zoomed board is larger than the area keeps both board edges
+ * at or past the area's edges, and an axis where it is smaller keeps the whole
+ * board inside. The picks sit inside the board, so they stay inside the area.
  */
 export function focusTransform({
   current,
@@ -127,6 +133,7 @@ export function focusTransform({
   padding,
   minScale,
   maxScale,
+  content,
 }: {
   current: ViewTransform;
   box: ScreenBox;
@@ -134,6 +141,7 @@ export function focusTransform({
   padding: number;
   minScale: number;
   maxScale: number;
+  content?: { width: number; height: number };
 }): ViewTransform {
   const boxW = Math.max(box.right - box.left + 2 * padding, 1);
   const boxH = Math.max(box.bottom - box.top + 2 * padding, 1);
@@ -146,9 +154,19 @@ export function focusTransform({
   const availCenterX = avail.left + avail.width / 2;
   const availCenterY = avail.top + avail.height / 2;
 
+  const tx = availCenterX + k * (current.tx - boxCenterX);
+  const ty = availCenterY + k * (current.ty - boxCenterY);
+  if (!content || !(content.width > 0) || !(content.height > 0)) return { scale, tx, ty };
   return {
     scale,
-    tx: availCenterX + k * (current.tx - boxCenterX),
-    ty: availCenterY + k * (current.ty - boxCenterY),
+    tx: fillAxis(tx, content.width * scale, avail.left, avail.width),
+    ty: fillAxis(ty, content.height * scale, avail.top, avail.height),
   };
 }
+
+/** One axis of focusTransform's board clamp: `start` is the board's leading edge. */
+const fillAxis = (start: number, size: number, areaStart: number, areaSize: number): number => {
+  const lo = Math.min(areaStart, areaStart + areaSize - size);
+  const hi = Math.max(areaStart, areaStart + areaSize - size);
+  return Math.min(hi, Math.max(lo, start));
+};

@@ -16,7 +16,7 @@
  * so the relative order desktop has — dock 140, log 145/146, hud 150, hand 160,
  * callouts 200+, card preview 2000 — is unchanged.
  */
-import { RefObject, useEffect, useRef, useState } from "react";
+import { Ref, RefObject, useEffect, useRef, useState } from "react";
 import {
   Box,
   Flex,
@@ -513,7 +513,7 @@ export const ProMobileMenu = ({
 export interface ProMobileHudProps extends ProHudProps {
   layoutMode: ProLayoutMode;
   /** measured by the page so the board fit can clear the chips */
-  chipsRef?: RefObject<HTMLDivElement>;
+  chipsRef?: Ref<HTMLDivElement>;
   /**
    * The tabletop HUD (lib/pro/tableHud): full player plates in the two top
    * corners instead of the corner chips, with the clock inside the plate of

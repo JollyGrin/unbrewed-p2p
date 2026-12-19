@@ -3,7 +3,7 @@
  * slim bar instead of the tall sheet, so the board keeps the screen.
  */
 import "@testing-library/jest-dom";
-import { createRef } from "react";
+import { createRef, useState } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { ProDock, ProDockProps, TAP_LATCH_MS } from "./ProDock";
 import { Action, CardMeta, PlayerView } from "@/lib/pro/protocol";
@@ -618,5 +618,121 @@ describe("ProDock portrait — one-tap rematch", () => {
     const sheet = screen.getByTestId("pro-mobile-sheet");
     const link = within(sheet).getByRole("link", { name: /rematch/i });
     expect(link).toHaveAttribute("href", "/pro/game?rematch=1&hero=GINGERBREAD");
+  });
+});
+
+// Issue #1738: during a combat, the decision this seat owes leads the phone
+// sheet and the combat panel follows, so the options are in view when the sheet
+// opens with no scroll at all.
+describe("ProDock phones — the decision leads a combat (#1738)", () => {
+  const COMMIT = { type: "COMMIT_DEFENSE_CARD", card: "c3" } as unknown as Action;
+  const DECLINE = { type: "DECLINE_DEFENSE" } as unknown as Action;
+  const combatView = (prompt: { promptId: string; player: string } | null) =>
+    ({ ...view, prompt, combat: {} } as unknown as PlayerView);
+  /** true when `a` comes before `b` in document order */
+  const before = (a: HTMLElement, b: HTMLElement) =>
+    !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it.each(["portrait", "rail", "hud"] as const)("puts this seat's prompt above the combat panel (%s)", (mobile) => {
+    render(
+      <ProDock
+        {...props({
+          mobile,
+          hasPrompt: true,
+          view: combatView({ promptId: "p9", player: "p1" }),
+          combatPanel: <div>COMBAT</div>,
+        })}
+      />
+    );
+
+    expect(before(screen.getByText("PROMPT PANEL"), screen.getByText("COMBAT"))).toBe(true);
+  });
+
+  it("puts the defense cards and Don't defend above the combat panel, unpinned", () => {
+    render(
+      <ProDock
+        {...props({
+          rows: [COMMIT, DECLINE].map((action) => ({ action, hotkey: null, dividerBefore: false })),
+          view: combatView(null),
+          combatPanel: <div>COMBAT</div>,
+          renderCard: (card: string) => <span>{card}</span>,
+          describe: (a) => ((a as { type: string }).type === "DECLINE_DEFENSE" ? "Don't defend" : "Defend with c3"),
+        })}
+      />
+    );
+
+    const picker = screen.getByTestId("pro-card-picker");
+    expect(before(picker, screen.getByText("COMBAT"))).toBe(true);
+    // Nothing above the picker scrolls past it, so its confirm row is not sticky:
+    // a sticky row there would paint over the combat panel under it.
+    const decline = within(picker).getByRole("button", { name: "Don't defend" });
+    expect(getComputedStyle(decline.parentElement as HTMLElement).position).not.toBe("sticky");
+  });
+
+  it("keeps the combat panel first while the OPPONENT is the one deciding", () => {
+    render(
+      <ProDock
+        {...props({
+          hasPrompt: true,
+          view: combatView({ promptId: "p9", player: "p2" }),
+          combatPanel: <div>COMBAT</div>,
+        })}
+      />
+    );
+
+    expect(before(screen.getByText("COMBAT"), screen.getByText("PROMPT PANEL"))).toBe(true);
+  });
+
+  it("keeps the result line first once the combat is decided", () => {
+    render(
+      <ProDock
+        {...props({
+          hasPrompt: true,
+          view: combatView({ promptId: "p9", player: "p1" }),
+          combatPanel: <div>COMBAT</div>,
+          combatSummary: "Attacker wins · 2 dmg",
+        })}
+      />
+    );
+
+    expect(before(screen.getByTestId("pro-combat-summary"), screen.getByText("PROMPT PANEL"))).toBe(true);
+  });
+
+  it("moves the panels rather than remounting them when the order flips", () => {
+    // A prompt with state of its own (a half-made multi-pick) must survive the
+    // combat shrinking to its result line, which flips the order back.
+    const Stateful = () => {
+      const [n, setN] = useState(0);
+      return <button onClick={() => setN(n + 1)}>picked {n}</button>;
+    };
+    const at = (summary: string | null) =>
+      props({
+        hasPrompt: true,
+        view: combatView({ promptId: "p9", player: "p1" }),
+        combatPanel: <div>COMBAT</div>,
+        combatSummary: summary,
+        promptPanel: <Stateful />,
+      });
+    const { rerender } = render(<ProDock {...at(null)} />);
+    fireEvent.click(screen.getByRole("button", { name: "picked 0" }));
+
+    rerender(<ProDock {...at("Attacker wins · 2 dmg")} />);
+
+    expect(screen.getByRole("button", { name: "picked 1" })).toBeInTheDocument();
+  });
+
+  it("leaves the desktop dock's order alone", () => {
+    render(
+      <ProDock
+        {...props({
+          mobile: false,
+          hasPrompt: true,
+          view: combatView({ promptId: "p9", player: "p1" }),
+          combatPanel: <div>COMBAT</div>,
+        })}
+      />
+    );
+
+    expect(before(screen.getByText("COMBAT"), screen.getByText("PROMPT PANEL"))).toBe(true);
   });
 });

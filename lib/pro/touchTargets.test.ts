@@ -88,6 +88,64 @@ describe("focusTransform", () => {
     expect(result.ty + 250 * result.scale).toBeCloseTo(300);
   });
 
+  describe("with the board's size (#1738)", () => {
+    // A 300x600 board at scale 1 sitting at (0, 100), picks near its top edge:
+    // centring them alone would leave bare table between the HUD and the board.
+    const content = { width: 300, height: 600 };
+    const box = { left: 100, top: 110, right: 200, bottom: 210 };
+    const at = (k: number) => ({
+      current: { scale: 1, tx: 0, ty: 100 },
+      box,
+      avail,
+      padding: 0,
+      minScale: 0.1,
+      maxScale: k,
+    });
+
+    test("slides a board larger than the free area so its edges meet the area's edges", () => {
+      const r = focusTransform({ ...at(2), content });
+      expect(r.scale).toBeCloseTo(2);
+      // 600x1200 on screen: both edges at or past the area's on each axis.
+      expect(r.tx).toBeLessThanOrEqual(avail.left);
+      expect(r.tx + 600).toBeGreaterThanOrEqual(avail.left + avail.width);
+      expect(r.ty).toBeCloseTo(avail.top); // the board's top edge was below the area's
+      expect(r.ty + 1200).toBeGreaterThanOrEqual(avail.top + avail.height);
+    });
+
+    test("keeps the picks inside the free area after the slide", () => {
+      const r = focusTransform({ ...at(2), content });
+      const left = r.tx + (box.left - 0) * 2;
+      const right = r.tx + (box.right - 0) * 2;
+      const top = r.ty + (box.top - 100) * 2;
+      const bottom = r.ty + (box.bottom - 100) * 2;
+      expect(left).toBeGreaterThanOrEqual(avail.left);
+      expect(right).toBeLessThanOrEqual(avail.left + avail.width);
+      expect(top).toBeGreaterThanOrEqual(avail.top);
+      expect(bottom).toBeLessThanOrEqual(avail.top + avail.height);
+    });
+
+    test("keeps a board smaller than the free area wholly inside it", () => {
+      const small = { width: 100, height: 120 };
+      const r = focusTransform({
+        current: { scale: 1, tx: 0, ty: 100 },
+        box: { left: 0, top: 100, right: 10, bottom: 110 },
+        avail,
+        padding: 0,
+        minScale: 0.1,
+        maxScale: 2,
+        content: small,
+      });
+      expect(r.tx).toBeGreaterThanOrEqual(avail.left);
+      expect(r.tx + 100 * r.scale).toBeLessThanOrEqual(avail.left + avail.width);
+      expect(r.ty).toBeGreaterThanOrEqual(avail.top);
+      expect(r.ty + 120 * r.scale).toBeLessThanOrEqual(avail.top + avail.height);
+    });
+
+    test("is a no-op without a measured size", () => {
+      expect(focusTransform({ ...at(2), content: { width: 0, height: 0 } })).toEqual(focusTransform(at(2)));
+    });
+  });
+
   test("respects padding around the box", () => {
     const result = focusTransform({
       current: { scale: 1, tx: 0, ty: 0 },
