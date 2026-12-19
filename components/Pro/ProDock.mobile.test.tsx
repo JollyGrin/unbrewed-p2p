@@ -3,7 +3,7 @@
  * slim bar instead of the tall sheet, so the board keeps the screen.
  */
 import "@testing-library/jest-dom";
-import { createRef } from "react";
+import { createRef, useState } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { ProDock, ProDockProps, TAP_LATCH_MS } from "./ProDock";
 import { Action, CardMeta, PlayerView } from "@/lib/pro/protocol";
@@ -696,6 +696,29 @@ describe("ProDock phones — the decision leads a combat (#1738)", () => {
     );
 
     expect(before(screen.getByTestId("pro-combat-summary"), screen.getByText("PROMPT PANEL"))).toBe(true);
+  });
+
+  it("moves the panels rather than remounting them when the order flips", () => {
+    // A prompt with state of its own (a half-made multi-pick) must survive the
+    // combat shrinking to its result line, which flips the order back.
+    const Stateful = () => {
+      const [n, setN] = useState(0);
+      return <button onClick={() => setN(n + 1)}>picked {n}</button>;
+    };
+    const at = (summary: string | null) =>
+      props({
+        hasPrompt: true,
+        view: combatView({ promptId: "p9", player: "p1" }),
+        combatPanel: <div>COMBAT</div>,
+        combatSummary: summary,
+        promptPanel: <Stateful />,
+      });
+    const { rerender } = render(<ProDock {...at(null)} />);
+    fireEvent.click(screen.getByRole("button", { name: "picked 0" }));
+
+    rerender(<ProDock {...at("Attacker wins · 2 dmg")} />);
+
+    expect(screen.getByRole("button", { name: "picked 1" })).toBeInTheDocument();
   });
 
   it("leaves the desktop dock's order alone", () => {

@@ -8338,11 +8338,13 @@ const LiveGame = ({
             you={view.you}
             onRespond={respondToPrompt}
             buttonOptions={promptButtonOptions}
-            // While the phone's hand drawer is open for this prompt, the offered
+            // While the portrait hand drawer is open for this prompt, the offered
             // hand cards are answered from the drawer itself (#1738), so the sheet
-            // above it drops their faces and keeps the rest of the question.
+            // above it drops their faces and keeps the rest of the question. Only
+            // in portrait: a phone turned to the rail keeps `handOpen` but has no
+            // drawer, and the faces must stay.
             cardOptions={[
-              ...(handOpen && handDecision
+              ...(mobile && !rail && handOpen && handDecision
                 ? promptCardOptions.filter((o) => !view.self.hand.includes(o.instance))
                 : promptCardOptions),
               ...promptRevealCardOptions,

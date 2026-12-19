@@ -338,12 +338,13 @@ export const promptCardAffordances = (
   you: PlayerId,
   options: readonly { id: string; instance: CardInstanceId }[],
   instance: CardInstanceId
-): CardAffordance[] =>
-  prompt && prompt.player === you
-    ? options
-        .filter((o) => o.instance === instance)
-        .map((o) => ({
-          action: { type: "RESPOND_PROMPT", player: you, promptId: prompt.promptId, optionId: o.id },
-          label: "Choose",
-        }))
-    : [];
+): CardAffordance[] => {
+  if (!prompt || prompt.player !== you) return [];
+  const offered = options.filter((o) => o.instance === instance);
+  // Two options naming one card would otherwise be two identical "Choose" entries
+  // (and a duplicate menu key): number them in the engine's order.
+  return offered.map((o, i) => ({
+    action: { type: "RESPOND_PROMPT", player: you, promptId: prompt.promptId, optionId: o.id },
+    label: offered.length > 1 ? `Choose ${i + 1}` : "Choose",
+  }));
+};

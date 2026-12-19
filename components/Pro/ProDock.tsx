@@ -1022,12 +1022,23 @@ export const ProDock = ({
     />
   );
 
-  const decisionEl = (
-    <>
-      {promptPanel}
-      {cardPickerEl}
-    </>
-  );
+  // The body's middle blocks, as [key, node] so they can be laid out in either
+  // order (see `decisionFirst`) without remounting.
+  const combatNode: [string, ReactNode] = [
+    "combat",
+    // A decided combat shrinks to its result line on phones, so an after-combat
+    // question sits right under it instead of below the fold.
+    mobile && combatSummary && combatPanel ? (
+      <Text data-testid="pro-combat-summary" fontSize="0.9rem" fontWeight={700} color="brand.parchment">
+        {combatSummary}
+      </Text>
+    ) : (
+      combatPanel
+    ),
+  ];
+  const promptNode: [string, ReactNode] = ["prompt", promptPanel];
+  const tilesNode: [string, ReactNode] = ["tiles", tilesEl];
+  const pickerNode: [string, ReactNode] = ["picker", cardPickerEl];
 
   const bodyScroll = (
     <Flex
@@ -1112,19 +1123,18 @@ export const ProDock = ({
           {relocateHint}
         </Text>
       )}
-      {decisionFirst && decisionEl}
-      {/* A decided combat shrinks to its result line on phones, so an
-          after-combat question sits right under it instead of below the fold. */}
-      {mobile && combatSummary && combatPanel ? (
-        <Text data-testid="pro-combat-summary" fontSize="0.9rem" fontWeight={700} color="brand.parchment">
-          {combatSummary}
-        </Text>
-      ) : (
-        combatPanel
-      )}
-      {!decisionFirst && promptPanel}
-      {tilesEl}
-      {!decisionFirst && cardPickerEl}
+      {/* Keyed, so a switch between the two orders MOVES these blocks instead
+          of remounting them: the combat panel keeps its beats and a prompt its
+          half-made picks (#1738). */}
+      {(decisionFirst
+        ? myPromptOpen
+          ? [promptNode, pickerNode, combatNode, tilesNode]
+          : // only the picker is ours: an opponent's "deciding…" stays below
+            [pickerNode, combatNode, promptNode, tilesNode]
+        : [combatNode, promptNode, tilesNode, pickerNode]
+      ).map(([key, node]) => (
+        <Fragment key={key}>{node}</Fragment>
+      ))}
       <Flex direction="column" gap="0.4rem">
         {/* The synthetic relocate-arm rows (see prop doc): they close the FIRST
             band — the maneuver band, per GROUP_ORDER — so they render right under

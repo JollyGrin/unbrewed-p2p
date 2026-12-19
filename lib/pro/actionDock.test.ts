@@ -446,6 +446,17 @@ describe("promptCardAffordances", () => {
     ]);
   });
 
+  it("numbers the entries when two options name the same card", () => {
+    const twice = [
+      { id: "a", instance: "keaton/deadpan#3" },
+      { id: "b", instance: "keaton/deadpan#3" },
+    ];
+    expect(promptCardAffordances(prompt, "p2", twice, "keaton/deadpan#3").map((x) => x.label)).toEqual([
+      "Choose 1",
+      "Choose 2",
+    ]);
+  });
+
   it("gives a card the prompt does not offer nothing", () => {
     expect(promptCardAffordances(prompt, "p2", options, "keaton/stone-face#1")).toEqual([]);
   });
