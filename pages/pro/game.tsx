@@ -501,9 +501,9 @@ const PromptPanel = ({
   optionCaptions?: Record<string, string> | null;
   /** What a seat that is not choosing reads; null when `headline` already says it. */
   waitingText?: string | null;
-  /** Phones (#1738): the source / preview card shrinks to a thumbnail beside the
-   *  heading instead of a 6.5rem face above the options, so the options sit
-   *  higher in the sheet. */
+  /** Phones, and the desktop dock during a combat (#1738): the source / preview
+   *  card shrinks to a thumbnail beside the heading instead of a 6.5rem face
+   *  above the options, so the options sit higher in the sheet / dock. */
   compact?: boolean;
 }) => {
   const picking = !!multiPick && prompt.player === you;
@@ -8366,7 +8366,10 @@ const LiveGame = ({
             headline={sidekickChoice ? sidekickChoiceHeadline(sidekickChoice, view.you, sidekickSeat) : null}
             optionCaptions={sidekickOptionCaptions}
             waitingText={sidekickChoice ? null : undefined}
-            compact={mobile}
+            // Phones always; desktop while a combat panel shares the dock with
+            // it, where the full-size source card pushed an AFTER prompt's last
+            // option ("Stay") under the dock's fold at 1440x900 (#1738).
+            compact={mobile || !!(visualOn ? panelCombat : view.combat)}
           />
         ) : null
       }
