@@ -8,6 +8,7 @@
 import { MutableRefObject, RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { FighterId, GameEvent, PlayerView, SpaceId } from "./protocol";
 import { diffFxEvents } from "./fxEvents";
+import { diffCombatStrike } from "./combatStrike";
 import { scaledCombatTiming } from "./combatTiming";
 import { sfx } from "./sfx";
 import { defendCueBeats } from "./defendCue";
@@ -193,6 +194,20 @@ export function useGameFx(
     const refsNow = refsRef.current;
     const reduced = prefersReducedMotion();
     let arcConsumed = false;
+    // A later combat of the batch (#1729) plays its beat after the earlier ones, on the
+    // same clock the panel uses for them (combatStrike's queueFollowOns: one
+    // lingerHoldMs per combat before it) — its arc, float, sound and K.O. wait with it.
+    // `arcedCombats` is `arcConsumed` per later combat.
+    // The panel holds a later combat behind the first only when the first STRUCK in this
+    // batch (queueFollowOns): a first combat that resolved in an earlier batch leaves
+    // nothing to wait for.
+    const firstStruck = (() => {
+      const s = prevView ? diffCombatStrike(prevView, snapshot.view, snapshot.events ?? []) : null;
+      return !!s && !s.suppressStrike;
+    })();
+    const combatDelayMs = (combat: number | undefined) =>
+      combat ? (combat - (firstStruck ? 0 : 1)) * timing.lingerHoldMs : 0;
+    const arcedCombats = new Set<number>();
     // Revive sequencing (see REVIVE_STEP_MS): when a fighter's damage beat is carried
     // by the arc, the revive waits for the landing; a K.O. after a revive waits for it;
     // and a game-ending fanfare waits for the whole sequence (`reviveEndMs`, 0 = no
@@ -226,19 +241,35 @@ export function useGameFx(
           // Is THIS the combat's landed hit on the defender? If so, and an arc is
           // viable, defer the whole beat to the projectile's landing; otherwise the
           // beat fires now, exactly as before (the arc owns nothing it can't carry).
+          // A later combat's hit carries its own defender (the fighter it hit).
+          const hitDefenderId = e.combat ? e.fighter : defenderId;
           const isDefenderHit =
-            !arcConsumed && combatResolved && e.amount > 0 && !!defenderId && e.fighter === defenderId;
-          const defEl = defenderId ? refsNow?.fighterEls?.current.get(defenderId) : undefined;
+            (e.combat ? !arcedCombats.has(e.combat) : !arcConsumed) &&
+            combatResolved &&
+            e.amount > 0 &&
+            !!hitDefenderId &&
+            e.fighter === hitDefenderId;
+          const defEl = hitDefenderId ? refsNow?.fighterEls?.current.get(hitDefenderId) : undefined;
           // A K.O. removes the defender token before this effect runs (fightersOnBoard
           // filters defeated), so `defEl` is absent → no arc → the beat + topple fire
           // undelayed. Same for visual-off / reduced-motion / no refs wired.
           const willArc = isDefenderHit && visual && !reduced && !!defEl && !!refsNow?.clashRef;
+          const delayMs = combatDelayMs(e.combat);
+          if (e.combat) {
+            reviveEndMs = Math.max(
+              reviveEndMs,
+              delayMs + (willArc ? timing.arcLaunchMs + timing.arcFlightMs : 0)
+            );
+          }
           if (willArc) {
-            arcConsumed = true;
-            arcedFighter.add(e.fighter);
-            launchArc(e, defenderId!);
+            if (e.combat) arcedCombats.add(e.combat);
+            else {
+              arcConsumed = true;
+              arcedFighter.add(e.fighter);
+            }
+            launchArc(e, hitDefenderId!, delayMs);
           } else {
-            emitDamageBeat(e);
+            later(delayMs, () => emitDamageBeat(e));
           }
           break;
         }
@@ -250,8 +281,11 @@ export function useGameFx(
           // Shared beat, two words: "BLOCKED" when the defense held, "NO WINNER"
           // for a ternary UNKNOWN resolve (engine #303) — borrowing the defender's
           // word there would credit a block that never happened.
-          if (sound) sfx.play("blocked");
-          emitBoardFx(e.space, "blocked", combatZeroDamageCallout(e.noWinner));
+          reviveEndMs = Math.max(reviveEndMs, combatDelayMs(e.combat));
+          later(combatDelayMs(e.combat), () => {
+            if (sound) sfx.play("blocked");
+            emitBoardFx(e.space, "blocked", combatZeroDamageCallout(e.noWinner));
+          });
           break;
         case "revived": {
           // A replaced defeat (William Afton → Springtrap, engine #1018): never the K.O.
@@ -271,7 +305,8 @@ export function useGameFx(
         case "defeated": {
           // A K.O. after a same-window revive comes after the revive callout.
           const revivedAt = reviveAtMs.get(e.fighter);
-          const koAtMs = revivedAt === undefined ? 0 : revivedAt + reviveStepMs;
+          const koAtMs =
+            (revivedAt === undefined ? 0 : revivedAt + reviveStepMs) + combatDelayMs(e.combat);
           reviveEndMs = Math.max(reviveEndMs, koAtMs);
           later(koAtMs, () => {
             // your own fighter falling tolls lower
@@ -328,7 +363,8 @@ export function useGameFx(
     // damage indicator, no duplicate.
     function launchArc(
       e: Extract<(typeof events)[number], { type: "damage" }>,
-      defId: FighterId
+      defId: FighterId,
+      extraDelayMs = 0
     ) {
       timersRef.current.push(
         setTimeout(() => {
@@ -351,7 +387,7 @@ export function useGameFx(
             setTimeout(() => setArcs((cur) => cur.filter((a) => a.key !== arc.key)), timing.arcFlightMs)
           );
           timersRef.current.push(setTimeout(() => emitDamageBeat(e), timing.arcFlightMs));
-        }, timing.arcLaunchMs)
+        }, timing.arcLaunchMs + extraDelayMs)
       );
     }
   }, [snapshot]);

@@ -52,6 +52,17 @@ const view = (over: Partial<PlayerView>): PlayerView => ({
 });
 
 describe("deriveValueBeats", () => {
+  it("a combat that ended in this batch ticks up to the announced value, not the stale prev.combat one (#1745)", () => {
+    const prev = view({ combat: combat({ defenderCard: card("baba-yaga/dodge#1", { role: "DEFENSE", effectiveValue: 2 }) }) });
+    const events: GameEvent[] = [
+      { type: "VALUE_MODIFIED", role: "DEFENSE", delta: 2, newEffective: 4 },
+      { type: "COMBAT_ENDED" },
+    ];
+    const beats = deriveValueBeats(prev, view({ combat: null }), events, catalog);
+    expect(beats.DEFENSE).toMatchObject({ startValue: 2, finalValue: 4 });
+    expect(beats.DEFENSE?.chips[0].toValue).toBe(4);
+  });
+
   it("emits nothing on the first snapshot (join is not a play)", () => {
     const beats = deriveValueBeats(null, view({ combat: combat({}) }), [], catalog);
     expect(beats).toEqual({ ATTACK: null, DEFENSE: null });

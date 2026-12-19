@@ -82,6 +82,15 @@ describe("diffCombatCallouts", () => {
       expect(diffCombatCallouts(prev, next, [])).toEqual([]);
     });
 
+    it("does not fire once the game has a winner (#1731)", () => {
+      const prev = view({ combat: combat({ stage: "COMMIT_ATTACK", defenderPlayer: "p1" }) });
+      const next = view({
+        combat: combat({ stage: "COMMIT_DEFENSE", defenderPlayer: "p1" }),
+        winner: "p2",
+      });
+      expect(diffCombatCallouts(prev, next, [])).toEqual([]);
+    });
+
     it("does not re-fire while already in commit-defense", () => {
       const v = view({ combat: combat({ stage: "COMMIT_DEFENSE", defenderPlayer: "p1" }) });
       expect(diffCombatCallouts(v, v, [])).toEqual([]);
@@ -389,5 +398,25 @@ describe("useCombatCallouts skipCardCallouts", () => {
     act(() => rerender({ s: { view: view({ activePlayer: "p1" }), events } }));
     act(() => jest.advanceTimersByTime(1));
     expect(result.current.map((i) => i.kind)).toEqual(["reveal"]);
+  });
+});
+
+/** #1731: a DEFEND! banner still in flight when the game ends must not linger over
+ *  the winner screen's result panel. */
+describe("useCombatCallouts when the game ends", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it("clears an in-flight DEFEND! banner as soon as a winner arrives", () => {
+    const attack = view({ combat: combat({ stage: "COMMIT_ATTACK", defenderPlayer: "p1" }) });
+    const defend = view({ combat: combat({ stage: "COMMIT_DEFENSE", defenderPlayer: "p1" }) });
+    const { result, rerender } = renderHook(
+      (p: { s: { view: PlayerView; events: GameEvent[] } }) => useCombatCallouts(p.s),
+      { initialProps: { s: { view: attack, events: [] as GameEvent[] } } }
+    );
+    act(() => rerender({ s: { view: defend, events: [] } }));
+    expect(result.current.map((i) => i.kind)).toEqual(["defend"]);
+    act(() => rerender({ s: { view: view({ combat: null, winner: "p2" }), events: [] } }));
+    expect(result.current).toEqual([]);
   });
 });

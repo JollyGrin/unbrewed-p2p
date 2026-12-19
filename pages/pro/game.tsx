@@ -131,6 +131,8 @@ import {
   isSubAttackInstance,
   parentCardTitle,
   subAttackChainProgress,
+  subAttackDisplayName,
+  NEUTRAL_SUB_ATTACK_NAME,
 } from "@/lib/pro/subAttackChain";
 import { effectAttackTagFor, type EffectAttackTag } from "@/lib/pro/effectAttack";
 import {
@@ -1010,7 +1012,13 @@ const CombatCalloutOverlay = ({
     // only the words burn to ash. `view.catalog` (match-level, stable) is fine — it's
     // the static title/value source, not the transient combat state.
     const victimFace = item.victim ? resolveCard(item.victim) : null;
-    const victimName = item.victim
+    // A cancel that lands on a follow-up attack (COVER FIRE, …) names a synthetic
+    // `sub-attack:<fighter>` card the catalog does not know: draw its own face and the
+    // neutral name, not a blank card labelled with the raw id (#1731).
+    const victimSynthetic = !!item.victim && isSubAttackInstance(item.victim);
+    const victimName = victimSynthetic
+      ? NEUTRAL_SUB_ATTACK_NAME
+      : item.victim
       ? cardLabel(view.catalog, item.victim)
       : item.role === "ATTACK"
         ? "Attack card"
@@ -1041,7 +1049,11 @@ const CombatCalloutOverlay = ({
           filter="drop-shadow(0 8px 24px rgba(0,0,0,0.6))"
         >
           {/* the victim card — its text is about to be snuffed, its number spared */}
-          <CardFace card={victimFace} fallback={victimName} />
+          {victimSynthetic ? (
+            <SubAttackFace title={victimName} />
+          ) : (
+            <CardFace card={victimFace} fallback={victimName} />
+          )}
 
           {/* effect-text band chars to ash: a dark smoke gradient washes up from the
               bottom (where card text sits), leaving the top value band clear */}
@@ -1346,10 +1358,10 @@ const SubAttackFace = ({ title, note }: { title?: string; note?: string }) => (
     textAlign="center"
   >
     <Text fontFamily="BebasNeueRegular" fontSize="1.1rem" letterSpacing="0.04em" lineHeight="1.05">
-      {title ?? <>Blast&nbsp;&apos;em!</>}
+      {title ?? NEUTRAL_SUB_ATTACK_NAME}
     </Text>
     <Text fontSize="0.6rem" opacity={0.8} mt="0.2rem">
-      {note ?? "sub-attack"}
+      {note ?? "bonus attack"}
     </Text>
   </Flex>
 );
@@ -1709,6 +1721,7 @@ const CombatPanel = ({
   valueFx,
   clashRef,
   chain,
+  subAttackName,
   effectAttack,
   defenderCallout,
   attackerCallout,
@@ -1737,6 +1750,9 @@ const CombatPanel = ({
    *  synthetic followup: names the parent card and which hit of the chain this is.
    *  Null/undefined for an ordinary combat and for a lone unnamed sub-attack. */
   chain?: SubAttackChainProgress | null;
+  /** printed name of the synthetic sub-attack card ("UNLOAD!", "COVER FIRE", …), from
+   *  the parent card (#1731); absent ⇒ the neutral "Bonus attack". */
+  subAttackName?: string;
   /** effect-initiated attack marker (#671 ↔ engine #463, protocol v32): this combat
    *  was opened by `{op:'attackWith'}` with a LINKED printed card, outside any
    *  action. Null/undefined for every declared combat. */
@@ -1914,8 +1930,11 @@ const CombatPanel = ({
           cardbackUrl={attackerCardbackUrl}
           subAttackFace={
             chain
-              ? { title: chain.label, note: `chain hit ${chain.hit}${chain.max ? ` of up to ${chain.max}` : ""}` }
-              : undefined
+              ? {
+                  title: subAttackName ?? chain.label,
+                  note: `chain hit ${chain.hit}${chain.max ? ` of up to ${chain.max}` : ""}`,
+                }
+              : { title: subAttackName }
           }
           strikeAnimation={attackAnim}
           valueFx={valueFx?.ATTACK}
@@ -5519,6 +5538,9 @@ const LiveGame = ({
   // Live sub-attack chain (issue #596): the ref is the running value the next batch
   // advances from; the state copy is what the combat panel renders.
   const chainRef = useRef<SubAttackChainState>(EMPTY_SUB_ATTACK_CHAIN);
+  // The parent of the sub-attack on the panel, kept across the result linger (the chain
+  // state itself resets the moment the live combat is gone) — #1731.
+  const lastSubParentRef = useRef<string | null>(null);
   const [chain, setChain] = useState<SubAttackChainState>(EMPTY_SUB_ATTACK_CHAIN);
   // Last Keen Hearing reveal, kept for its panel (U3); folded per STATE batch in
   // useProSocket (lib/pro/revealedHand.ts), not from `snapshot`.
@@ -6996,6 +7018,19 @@ const LiveGame = ({
     chainCombat?.attackerCard && isSubAttackInstance(chainCombat.attackerCard.instance)
       ? subAttackChainProgress(parentCardTitle(view.catalog, chain.parent), chain.hits)
       : null;
+  // Printed name of the synthetic card on the table (#1731): the parent card's
+  // sub-attack name, never another deck's.
+  const panelSynthetic =
+    !!chainCombat?.attackerCard && isSubAttackInstance(chainCombat.attackerCard.instance);
+  if (!chainCombat || (chainCombat.attackerCard && !panelSynthetic)) lastSubParentRef.current = null;
+  else if (panelSynthetic && chain.parent) lastSubParentRef.current = chain.parent;
+  const combatSubAttackName =
+    chainCombat?.attackerCard && panelSynthetic
+      ? subAttackDisplayName(
+          parentCardTitle(view.catalog, chain.parent ?? lastSubParentRef.current),
+          view.fighters.find((f) => f.id === chainCombat.attacker)?.name ?? null
+        )
+      : undefined;
   // Effect-initiated attack tag (#671 ↔ engine #463, protocol v32). Gated off the
   // attack card's instance id, exactly as the chain tag is — a linked printed card
   // is `<cardDefId>#linked` — so it needs no cross-batch bookkeeping and it follows
@@ -7685,9 +7720,13 @@ const LiveGame = ({
           return res?.type === "choosePose" ? res.options : [];
         })()
       : [];
+  // Whose body: a card can move the OPPOSING large fighter (Harry Dresden's Ventris
+  // Cyclis on King Kong), which is not "your" body (#1731).
+  const poseMover = stepWalk ? view.fighters.find((f) => f.id === stepWalk.graph.fighter) : undefined;
+  const poseBodyOwner = !poseMover || poseMover.owner === view.you ? "your" : `${poseMover.name}'s`;
   const poseChoiceHint =
     poseChoiceOptions.length > 0
-      ? `this move can end with your body in ${poseChoiceOptions.length} positions — click the gold space it should KEEP`
+      ? `this move can end with ${poseBodyOwner} body in ${poseChoiceOptions.length} positions — click the gold space it should KEEP`
       : null;
 
   // Board copy for an open prompt. #658: once a LARGE mover carries a pose graph the
@@ -8321,6 +8360,7 @@ const LiveGame = ({
             valueFx={visualOn && !reducedMotion ? combatValueFx : undefined}
             clashRef={clashRef}
             chain={combatChain}
+            subAttackName={combatSubAttackName}
             effectAttack={combatEffectAttack}
             defenderCallout={combatDefenderTag}
             attackerCallout={attackerSwapCopy}

@@ -194,7 +194,9 @@ describe("portrait phone", () => {
     fireEvent.click(screen.getByTestId("hand-fan-peek"));
     const drawer = screen.getByTestId("hand-drawer");
     expect(drawer.textContent).toContain(`YOUR HAND · ${BASE_VIEW.self.hand.length}`);
-    expect(drawer.textContent).toContain("tap to play");
+    // no card in this hand has a legal play, so the footer no longer promises "tap to play" (#1745)
+    expect(drawer.textContent).toContain("long-press to read");
+    expect(drawer.textContent).not.toContain("tap to play");
     // closing returns the board to itself
     fireEvent.click(screen.getByLabelText("Close hand"));
     expect(screen.queryByTestId("hand-drawer")).toBeNull();

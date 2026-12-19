@@ -214,7 +214,10 @@ export const HandDrawer = ({
           />
         </Box>
         <Text fontSize="0.7rem" color="brand.parchment" opacity={0.65} textAlign="center" flexShrink={0}>
-          tap to play · long-press to read
+          {/* Only promise a play when some card in the hand has one (#1745). */}
+          {hand.some((instance) => actionsFor(instance).length > 0)
+            ? "tap to play · long-press to read"
+            : "long-press to read"}
         </Text>
       </Flex>
     </>

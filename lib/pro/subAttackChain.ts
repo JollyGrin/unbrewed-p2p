@@ -152,8 +152,21 @@ export function advanceSubAttackChain(
 
   if (initiated.length > 0) {
     const owner = ownerOf(view, initiated[0].attacker);
+    // A combat that revealed AND opened its sub-attack in this one batch (Leon's
+    // undefendable UNLOAD!) never shows its card in any view: the reveal event is the
+    // only place the parent is named (#1731). The last reveal before the first
+    // SUB_ATTACK_INITIATED is the combat that opened it.
+    const combatSeats = prevView?.combat ?? view.combat;
+    const revealedBy: Partial<Record<PlayerId, CardInstanceId>> = {};
+    for (const e of events) {
+      if (e.type === "SUB_ATTACK_INITIATED") break;
+      if (e.type !== "CARDS_REVEALED" || !combatSeats) continue;
+      if (!isSubAttackInstance(e.attackerCard)) revealedBy[combatSeats.attackerPlayer] = e.attackerCard;
+      if (e.defenderCard && !isSubAttackInstance(e.defenderCard)) revealedBy[combatSeats.defenderPlayer] = e.defenderCard;
+    }
     const parent =
-      prev.parent ?? (owner ? fresh[owner] ?? prev.candidates[owner] ?? null : null);
+      prev.parent ??
+      (owner ? revealedBy[owner] ?? fresh[owner] ?? prev.candidates[owner] ?? null : null);
     return { parent, hits: prev.hits + initiated.length, candidates };
   }
 
@@ -217,4 +230,43 @@ export function subAttackChainProgress(
   if (hit < 2) return null;
   const label = parentTitle?.trim() || "Bonus attack";
   return { label, hit, max: null, text: `${label} — chain hit ${hit}` };
+}
+
+/**
+ * The printed NAME of the sub-attack a card opens, keyed by the parent card's verbatim
+ * title (same matching as the chain registry). The protocol carries no name for the
+ * synthetic card, so the panel looks it up here. Every shipped deck whose card text
+ * opens a `subAttack` is listed; Kenshiro's chain is named by SUB_ATTACK_CHAINS.
+ * Anything not listed (an unknown or unrecovered parent) reads as the neutral
+ * "Bonus attack" — never another deck's name.
+ */
+export const SUB_ATTACK_NAMES: { title: string; heroes: string[]; name: string }[] = [
+  { title: "Fire, you fools!", heroes: ["general-grievous"], name: "Blast 'em!" },
+  { title: "LE5 - submachine Gun", heroes: ["leon-s-kennedy"], name: "UNLOAD!" },
+  { title: "FN P-90", heroes: ["harry-dresden"], name: "COVER FIRE" },
+  { title: "The Dark Knight", heroes: ["batman"], name: "CRITICAL STRIKE" },
+  { title: "Plastic bags", heroes: ["cecil-palmer"], name: "FERAL DOGS" },
+];
+
+/** Shown when no printed name is known. */
+export const NEUTRAL_SUB_ATTACK_NAME = "Bonus attack";
+
+/**
+ * Display label for the synthetic sub-attack card on the combat panel. A registered
+ * chain card keeps its chain label; otherwise the parent's printed sub-attack name;
+ * otherwise (parent unrecovered) a B1 Battle Droid attacker is Grievous's "Blast 'em!"
+ * and everything else is the neutral "Bonus attack".
+ */
+export function subAttackDisplayName(
+  parentTitle: string | null,
+  attackerName: string | null = null
+): string {
+  const chain = chainEntryFor(parentTitle);
+  if (chain) return chain.label;
+  const named = parentTitle
+    ? SUB_ATTACK_NAMES.find((e) => norm(e.title) === norm(parentTitle))
+    : null;
+  if (named) return named.name;
+  if (!parentTitle && attackerName?.includes("B1 Battle Droid")) return "Blast 'em!";
+  return NEUTRAL_SUB_ATTACK_NAME;
 }

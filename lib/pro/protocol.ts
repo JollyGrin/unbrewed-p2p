@@ -2247,7 +2247,8 @@ export type ReplayErrorCode =
   | "BAD_BUNDLE" // malformed JSON / missing required fields
   | "TOO_LARGE" // actionLog exceeds the server cap
   | "VERSION_MISMATCH" // recorded on another engine version AND carries no digests to verify against (#509)
-  | "ILLEGAL_ACTION"; // the reducer rejected an action in the log
+  | "ILLEGAL_ACTION" // the reducer rejected an action in the log
+  | "BUSY"; // HTTP 503: another replay is being expanded — retry in a few seconds (engine #1110)
 
 export interface ReplayError {
   ok: false;

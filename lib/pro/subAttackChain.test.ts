@@ -18,7 +18,9 @@ import {
   isSubAttackInstance,
   parentCardTitle,
   subAttackChainProgress,
+  subAttackDisplayName,
 } from "./subAttackChain";
+import fixture from "./fixtures/combatStrike-1727-batches.json";
 import { CardMeta, GameEvent, PlayerView, ViewCombat, ViewFighter } from "./protocol";
 
 const RUSH = "kenshiro/hokuto-hundred-fist-rush#1";
@@ -239,5 +241,56 @@ describe("SUB_ATTACK_CHAINS registry", () => {
     expect(e).toBeDefined();
     expect(e!.title).toBe("Hokuto: Hundred-Fist Rush");
     expect(e!.max).toBe(3);
+  });
+});
+
+describe("subAttackDisplayName (#1731: every shipped sub-attack wears its own printed name)", () => {
+  // Every shipped deck whose card opens a `subAttack` (engine data/heroes/*.rules.ts
+  // at origin/main 246d2008), by the parent card's verbatim title.
+  const SHIPPED: [hero: string, parent: string, label: string][] = [
+    ["general-grievous", "Fire, you fools!", "Blast 'em!"],
+    ["leon-s-kennedy", "LE5 - submachine Gun", "UNLOAD!"],
+    ["harry-dresden", "FN P-90", "COVER FIRE"],
+    ["batman", "The Dark Knight", "CRITICAL STRIKE"],
+    ["cecil-palmer", "Plastic bags", "FERAL DOGS"],
+    ["kenshiro", "Hokuto: Hundred-Fist Rush", "Hundred-Fist Rush"],
+  ];
+
+  it.each(SHIPPED)("%s: %s is labelled %s", (_hero, parent, label) => {
+    expect(subAttackDisplayName(parent)).toBe(label);
+  });
+
+  it("only General Grievous's card is labelled Blast 'em!", () => {
+    const blast = SHIPPED.filter(([, , label]) => label === "Blast 'em!");
+    expect(blast.map(([hero]) => hero)).toEqual(["general-grievous"]);
+  });
+
+  it("is neutral when the parent is unknown, and keeps the B1 droid fallback", () => {
+    expect(subAttackDisplayName(null)).toBe("Bonus attack");
+    expect(subAttackDisplayName("Some Other Card")).toBe("Bonus attack");
+    expect(subAttackDisplayName(null, "Leon S. Kennedy")).toBe("Bonus attack");
+    expect(subAttackDisplayName(null, "B1 Battle Droid (1)")).toBe("Blast 'em!");
+  });
+
+  it("matches titles case-insensitively, like the chain registry", () => {
+    expect(subAttackDisplayName("  le5 - SUBMACHINE gun ")).toBe("UNLOAD!");
+  });
+});
+
+describe("advanceSubAttackChain — reveal and sub-attack in ONE batch (#1731, real engine batch)", () => {
+  // Leon's LE5 vs Snark at range: the attack card is committed face-down, so no view ever
+  // shows it; the batch's CARDS_REVEALED is the only place the parent is named.
+  const batches = fixture.snarkRanged as unknown as { label: string; perSeat: Record<string, { view: PlayerView; events: GameEvent[] }> }[];
+  const i = batches.findIndex((b) => b.label === "commit-defense");
+
+  it.each(["p1", "p2", "p3"])("%s seat attributes UNLOAD! to LE5", (seat) => {
+    const s = advanceSubAttackChain(
+      EMPTY_SUB_ATTACK_CHAIN,
+      batches[i - 1].perSeat[seat].view,
+      batches[i].perSeat[seat].view,
+      batches[i].perSeat[seat].events
+    );
+    expect(s.parent).toBe("leon-s-kennedy/le5-submachine-gun#1");
+    expect(s.hits).toBe(1);
   });
 });
