@@ -515,6 +515,18 @@
         "file": "data/heroes/harry-dresden.rules.ts",
         "commit": "ca51553b"
       }
+    },
+    {
+      "heroId": "john-wick",
+      "deckId": "LmYw",
+      "version_id": "q8vcMy92",
+      "frozenAt": "2026-12-19",
+      "digest": "sha256:2c5d27f97342694d7722801ad48134c375823ecba75eb89331b368b5e5287c4c",
+      "rulesVerified": {
+        "repo": "unbrewed-pro-server",
+        "file": "data/heroes/john-wick.rules.ts",
+        "commit": "c64c0588"
+      }
     }
   ]
 }

@@ -43,6 +43,7 @@ export const PUBLIC_ROSTER: readonly RosterHero[] = [
   { heroId: "harry-dresden", name: "Harry Dresden" },
   { heroId: "hollow-oak-spice", name: "The Hollow Oak" },
   { heroId: "jason-voorhees", name: "Jason Voorhees" },
+  { heroId: "john-wick", name: "John Wick" },
   { heroId: "kenshiro", name: "Kenshiro" },
   { heroId: "king-kong", name: "King Kong" },
   { heroId: "king-taranis-spice", name: "King Taranis" },
