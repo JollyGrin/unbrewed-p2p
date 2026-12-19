@@ -764,6 +764,26 @@ describe("usePromptOptionsInView: layout polish (#1747)", () => {
       expect(el.scrollTop).toBe(854); // the list's top, with the edge pad
     });
 
+    it("keeps the down cue while the strip is up for the up cue and options are still below the fold", () => {
+      const q = open();
+      scrollTo(q, 885); // inside the list: its top is clipped, and 1069 is past 885 + 150
+      expect(q.getByTestId("above")).toBeTruthy();
+      expect(q.getByTestId("more")).toBeTruthy();
+    });
+
+    it("hands focus to the scroll area when a keyboard-activated down cue goes away but the strip stays for the up cue", () => {
+      const q = open();
+      later(LATCH + 1);
+      const more = q.getByTestId("more");
+      more.focus();
+      act(() => void fireEvent.click(more, { detail: 0 }));
+      scrollTo(q, 927); // the list's bottom is now in view; its top is above
+      later(LATCH + 2);
+      expect(q.queryByTestId("more")).toBeNull();
+      expect(q.getByTestId("above")).toBeTruthy();
+      expect(document.activeElement).toBe(q.getByTestId("scroller"));
+    });
+
     it("shows no up cue while the first option is in view, or after the whole list scrolled away above", () => {
       dyn.contentH = 1400;
       const q = open();

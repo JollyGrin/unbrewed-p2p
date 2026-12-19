@@ -1351,6 +1351,7 @@ export const ProDock = ({
           {promptOptions.cue.showUp && (
             <Button
               data-testid="pro-prompt-options-above"
+              aria-label="Show the options above"
               size="xs"
               borderRadius="999px"
               bg="brand.accent"
@@ -1365,6 +1366,7 @@ export const ProDock = ({
           {promptOptions.cue.showDown && (
             <Button
               data-testid="pro-prompt-more-options"
+              aria-label="Show more options below"
               size="xs"
               borderRadius="999px"
               bg="brand.accent"

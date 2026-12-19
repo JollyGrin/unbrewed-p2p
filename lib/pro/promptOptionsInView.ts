@@ -188,6 +188,8 @@ export const usePromptOptionsInView = (promptKey: string | null, { latchMs, redu
   // so its strip never turns into scroll area under a second click. It remembers
   // which way the tap scrolled, so the strip keeps the button that was tapped.
   const [held, setHeld] = useState<"up" | "down" | null>(null);
+  const heldRef = useRef<"up" | "down" | null>(null);
+  heldRef.current = held;
   // Blank room at the end of the scroll content, so the strip going away at the end
   // of the scroll range does not clamp scrollTop and jump the content (issue #1747, item 1).
   const [bottomPad, setBottomPad] = useState(0);
@@ -209,7 +211,8 @@ export const usePromptOptionsInView = (promptKey: string | null, { latchMs, redu
   const latchUntil = useRef(0);
   /** The cue's smooth scroll while it may still be moving (instant scrolls never are). */
   const inflight = useRef<{ top: number; startedAt: number } | null>(null);
-  const refocus = useRef(false);
+  /** The direction of a keyboard-activated cue, until its button has gone and focus was handed on. */
+  const refocus = useRef<"up" | "down" | null>(null);
 
   const refresh = useCallback(() => {
     if (!scroller) return;
@@ -225,9 +228,11 @@ export const usePromptOptionsInView = (promptKey: string | null, { latchMs, redu
     // The strip-height allowance assumes the strip really takes that height from the
     // scroll area. If the strip keeps toggling with no input in between, the layout
     // does not work that way: stop allowing for it so the cue settles instead of looping.
-    const slack = shownRef.current && flips.current < MAX_FLIPS ? stripH.current : 0;
-    const nextBelow = !!g && optionsBelowFold(g, slack);
     const nextAbove = !!g && optionsAboveFold(g);
+    // And it only applies while nothing else keeps the strip up: an up cue (or a held up
+    // tap) leaves the area short, so what is below its fold really is below.
+    const slack = shownRef.current && !nextAbove && heldRef.current !== "up" && flips.current < MAX_FLIPS ? stripH.current : 0;
+    const nextBelow = !!g && optionsBelowFold(g, slack);
     if ((nextBelow || nextAbove) !== lastNeed.current) {
       lastNeed.current = nextBelow || nextAbove;
       flips.current++;
@@ -378,21 +383,24 @@ export const usePromptOptionsInView = (promptKey: string | null, { latchMs, redu
     if (lost > 0.5) {
       // Saved here: the passive refresh that runs before the re-render below sees the clamped value.
       restoreTop.current = lastTop.current;
-      setBottomPad(Math.ceil(lost));
+      setBottomPad(bottomPadRef.current + Math.ceil(lost));
     }
   }, [shown, scroller]);
   useIsoLayoutEffect(() => {
     if (bottomPad > 0 && scroller) scroller.scrollTop = restoreTop.current;
   }, [bottomPad, scroller]);
 
-  // A cue activated from the keyboard that goes away hands focus to the scroll
-  // area (not the page body), where arrow keys keep scrolling the options.
+  // A cue activated from the keyboard whose button goes away hands focus to the scroll
+  // area (not the page body), where arrow keys keep scrolling the options. The strip
+  // may stay up for the other direction's button.
   useEffect(() => {
-    if (shown || !refocus.current || !scroller) return;
-    refocus.current = false;
+    const dir = refocus.current;
+    if (!dir || !scroller) return;
+    if (dir === "down" ? showDown : showUp) return;
+    refocus.current = null;
     const active = typeof document !== "undefined" ? document.activeElement : null;
     if (!active || active === document.body) scroller.focus({ preventScroll: true });
-  }, [shown, scroller]);
+  }, [showDown, showUp, scroller]);
 
   const activate = useCallback(
     (dir: "up" | "down") => (e: ReactMouseEvent) => {
@@ -401,7 +409,7 @@ export const usePromptOptionsInView = (promptKey: string | null, { latchMs, redu
       if (!scroller || t < latchEnd(latchUntil.current, inflight.current?.startedAt ?? null, t)) return;
       const g = measureOptions(scroller);
       if (!g) return;
-      refocus.current = e.detail === 0;
+      refocus.current = e.detail === 0 ? dir : null;
       hookScroll(dir === "down" ? moreOptionsScrollTop(g) : lessOptionsScrollTop(g), !reducedMotion);
       setHeld(dir);
     },
