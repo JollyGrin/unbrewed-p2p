@@ -8174,8 +8174,12 @@ const LiveGame = ({
   // the confirm buttons. Hide it while one is up; a hand prompt brings it back.
   const handPeekHidden = mobile && !rail && mobileSheetShown && !handOpen && !handDecision;
   // The rail's card picker already shows the cards in question as faces; the
-  // hand strip under it would only squeeze the picker below the fold.
-  const railPickerOpen = mobile && rail && cardChoiceGroups(dockActionRows.map((r) => r.action)).length > 0;
+  // hand strip under it would only squeeze the picker below the fold. The same
+  // goes for a prompt asking this seat (#1738): on a 390px-tall landscape phone
+  // the strip left room for about one of SOULFIRE's four options. A prompt that
+  // offers hand cards shows them as faces in its own panel.
+  const railPickerOpen =
+    mobile && rail && (cardChoiceGroups(dockActionRows.map((r) => r.action)).length > 0 || !!promptForMe);
 
   // The board's data, built once and worn by whichever presentation is mounted
   // (tabletop board view phase 1): the flat board or the tabletop one. Kept as
