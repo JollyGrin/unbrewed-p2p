@@ -298,7 +298,9 @@
  *   a disconnected seat, see below). A (re)connect re-broadcasts the current
  *   snapshot; TURN_TIMER may arrive before or after the accompanying STATE
  *   and is self-contained. Render a countdown; on expiry the SERVER acts.
- * - Enforcement: at the deadline the server plays ONE uniformly-random legal
+ * - Enforcement: at the deadline the server answers an open prompt with its declared
+ *   safe default when it has one (engine #1111: e.g. Kinetic Rings' "Keep in hand";
+ *   server-side only, never on the wire), and otherwise plays ONE uniformly-random legal
  *   action for the seat (the same enumeration that drives easy bot seats,
  *   FORFEIT excluded) — bot-style, never a resignation. The injected action
  *   lands in the action log like any other, so replays/resumes reproduce it.
@@ -2443,7 +2445,8 @@ export type ServerMsg =
   // while the clock runs for `player`; `deadline: null` when `player` is on
   // the engine clock but their timer is paused/not running (bot seat, or a
   // disconnected seat — presence rules own absence). At the deadline the
-  // server injects one uniformly-random legal action for the seat.
+  // server plays the prompt's declared safe default if it has one (the
+  // engine's `timeoutDefault`, never sent to clients), else one uniformly-random legal action.
   | { v: number; type: "TURN_TIMER"; player: PlayerId; deadline: number | null }
   // `player` (issue #121, additive): WHICH seat this is about — required for
   // 3–4p rooms, ignorable by duel clients. `autoForfeitAt` (epoch ms) is set

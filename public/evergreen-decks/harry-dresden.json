@@ -46,7 +46,7 @@
       },
       {
         "afterText": "",
-        "basicText": "Draw 1 card. Gain 1 action.\nONGOING: When you draw a card, you may place it here. When 2 cards are placed here, you may discard this card to deal damage to an adjacent fighter equal to half the total BOOST value of those 2 cards (rounded down). Move that fighter up to 4 spaces.",
+        "basicText": "Draw 1 card. Gain 1 action.\nONGOING: When you draw a card, you may place it here. While 2 cards are placed here, you may discard this card to deal damage to an adjacent fighter equal to half the total BOOST value of those 2 cards (rounded down). Move that fighter up to 4 spaces.",
         "boost": 1,
         "cardImage": {
           "url": "/evergreen-decks/art/harry-dresden/kinetic-rings.webp"

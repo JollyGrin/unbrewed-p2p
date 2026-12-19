@@ -231,6 +231,8 @@ import { formatChoice, PRO_FORMATS, ProFormatId, teamComposition } from "@/lib/p
 import { deriveTeams } from "@/lib/pro/teams";
 import { fighterTokenStateByOwner } from "@/lib/pro/heroStateFlags";
 import { clockTowerMitigationLine } from "@/lib/pro/clockTower";
+import { kineticRingsPlacement, kineticRingsReleaseLine, type DrawnCardPlacement } from "@/lib/pro/kineticRings";
+import { PromptDrawnCard } from "@/components/Pro/PromptDrawnCard";
 import { boughtRangeAttacks, boughtRangeBlurb, boughtRangeChip } from "@/lib/pro/rangePurchase";
 import { CosmeticRimTier } from "@/lib/pro/cosmetics";
 import { seatCosmetics, tokenRimForSeat } from "@/lib/pro/seatCosmetics";
@@ -432,6 +434,7 @@ const PromptPanel = ({
   budgetLine,
   noteLine,
   previewInstance,
+  drawnCard = null,
   sourceInstance,
   sourceLabel,
   resolveCard,
@@ -483,6 +486,9 @@ const PromptPanel = ({
    * to the CHOOSER only (spectator behaviour unchanged for source-less prompts).
    */
   previewInstance: CardInstanceId | null;
+  /** issue #1752: the card a Kinetic Rings placement prompt asks about (a copy in the
+   *  chooser's hand), shown with its BOOST. null for every other prompt. */
+  drawnCard?: DrawnCardPlacement | null;
   /**
    * Authoritative source card (protocol v10 `ViewPrompt.source.card`) — the effect
    * that opened this prompt, shown to BOTH players. null when the prompt has no
@@ -553,6 +559,14 @@ const PromptPanel = ({
       <Text fontSize="0.85rem" fontWeight="bold" mb="0.5rem" color="brand.accent">
         {noteLine}
       </Text>
+    )}
+    {drawnCard && prompt.player === you && (
+      <PromptDrawnCard
+        compact={compact}
+        title={drawnCard.title}
+        boost={drawnCard.boost}
+        face={<CardFace card={resolveCard(drawnCard.instance)} fallback={drawnCard.title} />}
+      />
     )}
     </>
   );
@@ -7562,7 +7576,12 @@ const LiveGame = ({
   const sidekickOthersLine = sidekickChoice
     ? otherSidekickLines(view, sidekickChoice.player, sidekickSeat).join(" · ") || null
     : null;
-  const promptNoteLine = clockTowerMitigationLine(prompt, view.players, view.you) ?? sidekickOthersLine;
+  // issue #1752 — Harry Dresden's Kinetic Rings. The placement prompt's public text names no
+  // card, so the drawer is shown the card they would give up and its BOOST (the author could
+  // not recall them); the release offer says it is free. Null for every other prompt.
+  const ringsPlacement = kineticRingsPlacement(prompt, view.you, view.self.hand, view.catalog);
+  const promptNoteLine =
+    clockTowerMitigationLine(prompt, view.players, view.you) ?? kineticRingsReleaseLine(prompt) ?? sidekickOthersLine;
   const sidekickOptionCaptions = sidekickChoice
     ? Object.fromEntries(
         sidekickChoice.options.flatMap((o) => {
@@ -8395,6 +8414,7 @@ const LiveGame = ({
             budgetLine={promptBudgetLine}
             noteLine={promptNoteLine}
             previewInstance={promptCardInstance}
+            drawnCard={ringsPlacement}
             sourceInstance={sourceCardInstance}
             // The engine opens the sidekick choice from a `hero:<player>` scope, which
             // would print "<hero>'s ability" under it — it is a setup step, not an

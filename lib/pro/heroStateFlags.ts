@@ -485,7 +485,7 @@ export const BOUNTY_PILES: { pile: string; name: string }[] = [
 /**
  * Public piles that sit ON an ongoing scheme rather than under a hero card (issue #1718
  * ↔ engine #1092). Harry Dresden's *Kinetic Rings*: "ONGOING: When you draw a card, you
- * may place it here. When 2 cards are placed here, you may discard this card to deal
+ * may place it here. While 2 cards are placed here, you may discard this card to deal
  * damage … equal to half the total BOOST value of those 2 cards". The engine tucks each
  * placed card into the seat's public `KINETIC` pile (face up, placement order, at most 2)
  * while the Rings are that seat's `ongoingScheme`, and empties it when the Rings go.
