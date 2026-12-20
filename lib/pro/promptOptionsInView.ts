@@ -91,12 +91,15 @@ export const optionsScrollTop = (g: OptionsGeometry, pad = OPTIONS_EDGE_PAD): nu
 export const optionsBelowFold = (g: OptionsGeometry, stripH = 0): boolean => g.bottom > g.scrollTop + g.viewH + stripH + 1;
 
 /**
- * True while the visible window is inside the option list and part of it lies above
- * the visible top: the cue scroll (or the player) moved past the first options and
+ * True while the visible window is inside the option list and its first options lie above
+ * the visible top (by more than ABOVE_SLACK px): the cue scroll (or the player) moved past the first options and
  * nothing else says they are there (issue #1747, item 2). Not true once the whole
  * list has scrolled out above: the player is then looking at something else.
  */
-export const optionsAboveFold = (g: OptionsGeometry): boolean => g.top < g.scrollTop - 1 && g.bottom > g.scrollTop + 1;
+export const optionsAboveFold = (g: OptionsGeometry): boolean => g.top < g.scrollTop - ABOVE_SLACK && g.bottom > g.scrollTop + 1;
+
+/** A list top clipped by less than this still shows its first option, so it is no reason for a cue. */
+export const ABOVE_SLACK = 12;
 
 /**
  * Where the cue's tap scrolls: the least scroll that shows the list's bottom, but

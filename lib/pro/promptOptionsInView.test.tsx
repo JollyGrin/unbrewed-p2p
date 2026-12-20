@@ -73,8 +73,10 @@ describe("optionsAboveFold", () => {
     expect(optionsAboveFold({ ...g, scrollTop: 854 })).toBe(false);
     expect(optionsAboveFold({ ...g, scrollTop: 1100 })).toBe(false);
   });
-  it("allows a pixel of rounding", () => {
+  it("ignores a sliver: a first option clipped by a few px is still in view", () => {
     expect(optionsAboveFold({ ...g, scrollTop: 863 })).toBe(false);
+    expect(optionsAboveFold({ ...g, scrollTop: 874 })).toBe(false);
+    expect(optionsAboveFold({ ...g, scrollTop: 875 })).toBe(true);
   });
 });
 
