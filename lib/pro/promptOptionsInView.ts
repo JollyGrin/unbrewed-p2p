@@ -14,6 +14,11 @@
  * - while any option is below the visible bottom, the dock shows a "more options"
  *   cue that scrolls to them. The cue is a strip of its own UNDER the scroll area,
  *   never over it, so it can never cover an option or hand a click to one;
+ * - when the cue's own scroll (or the player's) leaves the first options above the
+ *   visible top, the same strip also offers a way back up (#1747);
+ * - the strip hides on the scroll area's strip-less height, so it cannot prop itself
+ *   up, and when it hides at the end of the scroll range a spacer keeps the content
+ *   where it is instead of the browser clamping it down (#1747);
  * - for `latchMs` (the dock's TAP_LATCH_MS) after any scroll this code makes, a
  *   click on an option is swallowed, judged by the click's own timeStamp: the option got under the pointer by our
  *   scroll, not by the player's aim (a double click on "Defend with …" used to
@@ -33,7 +38,9 @@
  * goes away during a pose pick) never scrolls. The same prompt in a new scroll
  * element (the phone sheet reopened, a rotation) gets its one scroll there.
  */
-import { MouseEvent as ReactMouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { MouseEvent as ReactMouseEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 export const PROMPT_OPTIONS_ATTR = "data-prompt-options";
 
@@ -52,6 +59,10 @@ export type OptionsGeometry = {
   bottom: number;
 };
 
+/** The cue strip's height until it has been measured (a button xs + padding + border). */
+export const STRIP_HEIGHT_FALLBACK = 36;
+const MAX_FLIPS = 4;
+
 /** Breathing room kept between the option list and the scroll area's edge. */
 export const OPTIONS_EDGE_PAD = 8;
 
@@ -69,8 +80,26 @@ export const optionsScrollTop = (g: OptionsGeometry, pad = OPTIONS_EDGE_PAD): nu
   return Math.abs(target - g.scrollTop) < 1 ? null : target;
 };
 
-/** True while part of the option list is below the visible bottom (1px slack for rounding). */
-export const optionsBelowFold = (g: OptionsGeometry): boolean => g.bottom > g.scrollTop + g.viewH + 1;
+/**
+ * True while part of the option list is below the visible bottom (1px slack for rounding).
+ * `stripH` is the cue strip's height while the strip is up: the scroll area is that much
+ * shorter with it than without, so the strip only STAYS while options would still be
+ * below the fold of the taller, strip-less area. Without this the strip props itself up:
+ * it takes the height that would have shown the last option, which then needs the strip
+ * (issue #1747, item 3).
+ */
+export const optionsBelowFold = (g: OptionsGeometry, stripH = 0): boolean => g.bottom > g.scrollTop + g.viewH + stripH + 1;
+
+/**
+ * True while the visible window is inside the option list and its first options lie above
+ * the visible top (by more than ABOVE_SLACK px): the cue scroll (or the player) moved past the first options and
+ * nothing else says they are there (issue #1747, item 2). Not true once the whole
+ * list has scrolled out above: the player is then looking at something else.
+ */
+export const optionsAboveFold = (g: OptionsGeometry): boolean => g.top < g.scrollTop - ABOVE_SLACK && g.bottom > g.scrollTop + 1;
+
+/** A list top clipped by less than this still shows its first option, so it is no reason for a cue. */
+export const ABOVE_SLACK = 12;
 
 /**
  * Where the cue's tap scrolls: the least scroll that shows the list's bottom, but
@@ -81,6 +110,17 @@ export const moreOptionsScrollTop = (g: OptionsGeometry, pad = OPTIONS_EDGE_PAD)
   const toBottom = g.bottom + pad - g.viewH;
   const onePage = g.scrollTop + Math.max(g.viewH - 48, g.viewH / 2);
   return Math.round(Math.min(Math.max(Math.min(toBottom, onePage), 0), Math.max(g.maxScroll, 0)));
+};
+
+/**
+ * Where the "options above" cue's tap scrolls: the least scroll that shows the list's
+ * top, never further than one screen less a little overlap (the mirror of
+ * moreOptionsScrollTop).
+ */
+export const lessOptionsScrollTop = (g: OptionsGeometry, pad = OPTIONS_EDGE_PAD): number => {
+  const toTop = g.top - pad;
+  const onePage = g.scrollTop - Math.max(g.viewH - 48, g.viewH / 2);
+  return Math.round(Math.min(Math.max(Math.max(toTop, onePage), 0), Math.max(g.maxScroll, 0)));
 };
 
 export const measureOptions = (scroller: HTMLElement): OptionsGeometry | null => {
@@ -145,22 +185,63 @@ export type PromptOptionsInViewOptions = {
  */
 export const usePromptOptionsInView = (promptKey: string | null, { latchMs, reducedMotion = false }: PromptOptionsInViewOptions) => {
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
-  const [moreBelow, setMoreBelow] = useState(false);
+  const [below, setBelow] = useState(false);
+  const [above, setAbove] = useState(false);
   // The cue stays mounted (and inert) until the latch after its own scroll ends,
-  // so its strip never turns into scroll area under a second click.
-  const [held, setHeld] = useState(false);
+  // so its strip never turns into scroll area under a second click. It remembers
+  // which way the tap scrolled, so the strip keeps the button that was tapped.
+  const [held, setHeld] = useState<"up" | "down" | null>(null);
+  const heldRef = useRef<"up" | "down" | null>(null);
+  heldRef.current = held;
+  // Blank room at the end of the scroll content, so the strip going away at the end
+  // of the scroll range does not clamp scrollTop and jump the content (issue #1747, item 1).
+  const [bottomPad, setBottomPad] = useState(0);
+  const bottomPadRef = useRef(0);
+  bottomPadRef.current = bottomPad;
+  /** The scroll area's scrollTop as of the last refresh: what a clamp would take away. */
+  const lastTop = useRef(0);
+  const restoreTop = useRef(0);
+  /** The strip element (while mounted) and its last measured height. */
+  const stripEl = useRef<HTMLElement | null>(null);
+  const stripH = useRef(STRIP_HEIGHT_FALLBACK);
+  const shownRef = useRef(false);
+  const lastNeed = useRef(false);
+  /** How often the strip's need flipped since the last scroll or resize. */
+  const flips = useRef(0);
   /** The prompt key this scroll element has seen open (null: none open). */
   const seen = useRef<{ el: HTMLElement | null; key: string | null }>({ el: null, key: null });
   const pending = useRef<number | null>(null);
   const latchUntil = useRef(0);
   /** The cue's smooth scroll while it may still be moving (instant scrolls never are). */
   const inflight = useRef<{ top: number; startedAt: number } | null>(null);
-  const refocus = useRef(false);
+  /** The direction of a keyboard-activated cue, until its button has gone and focus was handed on. */
+  const refocus = useRef<"up" | "down" | null>(null);
 
   const refresh = useCallback(() => {
-    if (!scroller || pending.current != null) return;
+    if (!scroller) return;
+    lastTop.current = scroller.scrollTop;
+    // The spacer has done its job once the player is back far enough that removing it clamps nothing.
+    if (bottomPadRef.current > 0 && scroller.scrollTop + bottomPadRef.current <= scroller.scrollHeight - scroller.clientHeight) {
+      setBottomPad(0);
+    }
+    if (pending.current != null) return;
+    const h = stripEl.current?.offsetHeight;
+    if (h) stripH.current = h;
     const g = measureOptions(scroller);
-    setMoreBelow(!!g && optionsBelowFold(g));
+    // The strip-height allowance assumes the strip really takes that height from the
+    // scroll area. If the strip keeps toggling with no input in between, the layout
+    // does not work that way: stop allowing for it so the cue settles instead of looping.
+    const nextAbove = !!g && optionsAboveFold(g);
+    // And it only applies while nothing else keeps the strip up: an up cue (or a held up
+    // tap) leaves the area short, so what is below its fold really is below.
+    const slack = shownRef.current && !nextAbove && heldRef.current !== "up" && flips.current < MAX_FLIPS ? stripH.current : 0;
+    const nextBelow = !!g && optionsBelowFold(g, slack);
+    if ((nextBelow || nextAbove) !== lastNeed.current) {
+      lastNeed.current = nextBelow || nextAbove;
+      flips.current++;
+    }
+    setBelow(nextBelow);
+    setAbove(nextAbove);
   }, [scroller]);
 
   const hookScroll = useCallback(
@@ -190,7 +271,10 @@ export const usePromptOptionsInView = (promptKey: string | null, { latchMs, redu
       seen.current = { el: scroller, key: promptKey };
       // The previous prompt's held cue goes with it. The latch itself is kept on
       // purpose: a shorter next prompt clamps scrollTop and moves content too.
-      setHeld(false);
+      setHeld(null);
+      setBottomPad(0);
+      lastTop.current = scroller.scrollTop;
+      flips.current = 0;
       if (pending.current != null) cancelAnimationFrame(pending.current);
       pending.current = null;
       if (promptKey && measureOptions(scroller)) {
@@ -203,12 +287,14 @@ export const usePromptOptionsInView = (promptKey: string | null, { latchMs, redu
           if (target != null) hookScroll(target, false);
           refresh();
         });
-        setMoreBelow(false);
+        setBelow(false);
+        setAbove(false);
         return;
       }
     }
     if (!promptKey) {
-      setMoreBelow(false);
+      setBelow(false);
+      setAbove(false);
       return;
     }
     refresh();
@@ -226,6 +312,7 @@ export const usePromptOptionsInView = (promptKey: string | null, { latchMs, redu
   useEffect(() => {
     if (!scroller) return;
     const onScroll = () => {
+      flips.current = 0;
       const f = inflight.current;
       if (f) {
         const t = now();
@@ -251,14 +338,18 @@ export const usePromptOptionsInView = (promptKey: string | null, { latchMs, redu
     scroller.addEventListener("scroll", onScroll, { passive: true });
     scroller.addEventListener("scrollend", onScrollEnd);
     for (const type of ["wheel", "touchstart", "keydown"]) scroller.addEventListener(type, onPlayerScroll, { passive: true });
-    window.addEventListener("resize", refresh);
+    const onResize = () => {
+      flips.current = 0;
+      refresh();
+    };
+    window.addEventListener("resize", onResize);
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => refresh());
     ro?.observe(scroller);
     return () => {
       scroller.removeEventListener("scroll", onScroll);
       scroller.removeEventListener("scrollend", onScrollEnd);
       for (const type of ["wheel", "touchstart", "keydown"]) scroller.removeEventListener(type, onPlayerScroll);
-      window.removeEventListener("resize", refresh);
+      window.removeEventListener("resize", onResize);
       ro?.disconnect();
     };
   }, [scroller, refresh, latchMs]);
@@ -270,36 +361,70 @@ export const usePromptOptionsInView = (promptKey: string | null, { latchMs, redu
     const left = () => latchEnd(latchUntil.current, inflight.current?.startedAt ?? null, now()) - now();
     const check = () => {
       if (left() > 0) timer = setTimeout(check, left() + 1);
-      else setHeld(false);
+      else setHeld(null);
     };
     timer = setTimeout(check, Math.max(left(), 0) + 1);
     return () => clearTimeout(timer);
   }, [held]);
 
-  const shown = moreBelow || held;
+  const showUp = above || held === "up";
+  const showDown = below || held === "down";
+  const shown = showUp || showDown;
+  shownRef.current = shown;
 
-  // A cue activated from the keyboard that goes away hands focus to the scroll
-  // area (not the page body), where arrow keys keep scrolling the options.
+  // The strip going away makes the scroll area taller. At the end of the scroll range
+  // the browser would clamp scrollTop to the smaller range and the content would jump
+  // down by the strip's height, under the pointer. Keep the range by lengthening the
+  // content for as long as the player stays down there; refresh() takes it away again
+  // once that clamps nothing. Runs before paint, so no frame shows the jump.
+  const wasShown = useRef(false);
+  useIsoLayoutEffect(() => {
+    const was = wasShown.current;
+    wasShown.current = shown;
+    if (!was || shown || !scroller) return;
+    const lost = lastTop.current - scroller.scrollTop;
+    if (lost > 0.5) {
+      // Saved here: the passive refresh that runs before the re-render below sees the clamped value.
+      restoreTop.current = lastTop.current;
+      setBottomPad(bottomPadRef.current + Math.ceil(lost));
+    }
+  }, [shown, scroller]);
+  useIsoLayoutEffect(() => {
+    if (bottomPad > 0 && scroller) scroller.scrollTop = restoreTop.current;
+  }, [bottomPad, scroller]);
+
+  // A cue activated from the keyboard whose button goes away hands focus to the scroll
+  // area (not the page body), where arrow keys keep scrolling the options. The strip
+  // may stay up for the other direction's button.
   useEffect(() => {
-    if (shown || !refocus.current || !scroller) return;
-    refocus.current = false;
+    const dir = refocus.current;
+    if (!dir || !scroller) return;
+    if (dir === "down" ? showDown : showUp) return;
+    refocus.current = null;
     const active = typeof document !== "undefined" ? document.activeElement : null;
     if (!active || active === document.body) scroller.focus({ preventScroll: true });
-  }, [shown, scroller]);
+  }, [showDown, showUp, scroller]);
 
-  const onActivate = useCallback(
-    (e: ReactMouseEvent) => {
+  const activate = useCallback(
+    (dir: "up" | "down") => (e: ReactMouseEvent) => {
       const t = eventTime(e.timeStamp);
       // inert while held
       if (!scroller || t < latchEnd(latchUntil.current, inflight.current?.startedAt ?? null, t)) return;
       const g = measureOptions(scroller);
       if (!g) return;
-      refocus.current = e.detail === 0;
-      hookScroll(moreOptionsScrollTop(g), !reducedMotion);
-      setHeld(true);
+      refocus.current = e.detail === 0 ? dir : null;
+      hookScroll(dir === "down" ? moreOptionsScrollTop(g) : lessOptionsScrollTop(g), !reducedMotion);
+      setHeld(dir);
     },
     [scroller, hookScroll, reducedMotion],
   );
+  const onActivate = useCallback((e: ReactMouseEvent) => activate("down")(e), [activate]);
+  const onActivateUp = useCallback((e: ReactMouseEvent) => activate("up")(e), [activate]);
+  /** Ref for the strip element, so its real height drives the hide threshold. */
+  const stripRef = useCallback((el: HTMLElement | null) => {
+    stripEl.current = el;
+    if (el?.offsetHeight) stripH.current = el.offsetHeight;
+  }, []);
 
   const onClickCapture = useCallback((e: ReactMouseEvent) => {
     const target = e.target as Element | null;
@@ -312,5 +437,11 @@ export const usePromptOptionsInView = (promptKey: string | null, { latchMs, redu
     }
   }, []);
 
-  return { scrollRef: setScroller, onClickCapture, cue: { shown, onActivate } };
+  return {
+    scrollRef: setScroller,
+    onClickCapture,
+    /** Blank px to render at the end of the scroll content (see the layout effect above). */
+    bottomPad,
+    cue: { shown, showDown, showUp, onActivate, onActivateUp, stripRef },
+  };
 };
