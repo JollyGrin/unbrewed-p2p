@@ -121,6 +121,14 @@ jobs:
         run: node lib/buildTools/prefixFonts.js
       - name: Static HTML export with Next.js
         run: npx --no-install next export
+      # build-info.json (issue #1760): which commit is live, for the deploy
+      # check. Served at https://unbrewed.xyz/build-info.json as
+      # {"sha": "<40 hex>", "builtAt": "<ISO time>"}. Nothing in the app reads
+      # it. The script fails the build rather than write a missing/bad sha.
+      - name: Write build-info.json
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+        run: node lib/buildTools/writeBuildInfo.js ./out
       # Source maps for PostHog Error Tracking (issue #1548). next.config.js
       # sets productionBrowserSourceMaps, so ./out/_next/static has a .map per
       # chunk. `inject` stamps each chunk with the chunk id PostHog matches
